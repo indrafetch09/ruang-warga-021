@@ -38,15 +38,9 @@
             $flashError = \Core\Session::get('error');
             ?>
 
-            <?php if (!empty($flashError)): ?>
-                <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-xl flex items-center gap-2 shadow-sm max-w-4xl mx-auto mb-4">
-                    <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <?= htmlspecialchars($flashError) ?>
-                </div>
-            <?php endif; ?>
-
+            <div class="max-w-4xl mx-auto">
+                <?php require base_path('views/partials/flash.php'); ?>
+            </div>
             <!-- FORM CONTAINER -->
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden max-w-4xl mx-auto">
                 <form action="/admin/pengumuman/update" method="POST">
@@ -116,7 +110,7 @@
                         <div class="flex items-center gap-3 pt-2">
                             <input type="checkbox" id="is_published" name="is_published" value="1" <?= (!empty($pengumuman['is_published'])) ? 'checked' : '' ?> class="w-5 h-5 text-purple-600 border-gray-300 rounded focus:ring-purple-500 cursor-pointer">
                             <label for="is_published" class="text-sm font-bold text-gray-700 cursor-pointer">
-                                Tayangkan Pengumuman 
+                                Tayangkan Pengumuman
                             </label>
                         </div>
 

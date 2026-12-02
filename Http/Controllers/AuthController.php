@@ -3,36 +3,28 @@
 namespace App\Controllers;
 
 use Core\Authenticator;
-use Core\Csrf;
 use Core\Session;
 use Http\Forms\LoginForm;
 
 class AuthController
 {
-
     public function showLogin()
     {
         return view('user/login.php');
     }
 
+    /** CSRF sudah dicek global oleh Router. */
     public function login()
     {
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('errors', ['identity' => 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.']);
-            return redirect('/login');
-        }
-
-        $identity = trim($_POST['identity'] ?? $_POST['username'] ??  '');
-        $password = $_POST['password'] ?? '';
+        $identity = trim((string) ($_POST['identity'] ?? $_POST['username'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
 
         $form = LoginForm::validate([
             'identity' => $identity,
             'password' => $password,
         ]);
 
-        $signedIn = (new Authenticator())->attempt($identity, $password);
-
-        if (!$signedIn) {
+        if (!(new Authenticator())->attempt($identity, $password)) {
             $form->error('identity', 'Username Pengurus atau kata sandi yang Anda masukkan salah.')->throw();
         }
 
@@ -43,6 +35,6 @@ class AuthController
     public function logout()
     {
         (new Authenticator())->logout();
-        redirect('/');
+        redirect('/login');
     }
 }

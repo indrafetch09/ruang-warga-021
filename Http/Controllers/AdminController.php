@@ -2,59 +2,59 @@
 
 namespace App\Controllers;
 
-use Core\App;
-use Core\Database;
+use App\Models\Notulensi;
 use App\Models\User;
 use App\Models\Warga;
-use App\Models\Notulensi;
+use Core\App;
+use Core\Database;
 
 class AdminController
 {
-    /**
-     * Tampilkan Dasbor Utama Pengurus (Admin Portal)
-     */
     public function dashboard()
     {
-        $db = App::resolve(Database::class);
+        $db   = App::resolve(Database::class);
         $user = User::current();
 
-        // 1. Hitung Statistik Real dari Database
-        $totalWarga      = (int)($db->query("SELECT COUNT(id) as count FROM warga")->find()['count'] ?? 0);
-        $totalKK         = (int)($db->query("SELECT COUNT(id) as count FROM warga WHERE status_keluarga = 'kepala_keluarga'")->find()['count'] ?? 0);
-        $totalVerified   = (int)($db->query("SELECT COUNT(id) as count FROM warga WHERE status_verifikasi = 'verified'")->find()['count'] ?? 0);
-        $totalPending    = (int)($db->query("SELECT COUNT(id) as count FROM warga WHERE status_verifikasi = 'pending'")->find()['count'] ?? 0);
+        // Pengurus RT hanya melihat data wilayahnya
+        $rt = $user->isRt() ? $user->getRtAssigned() : null;
 
-        $totalPengumuman = (int)($db->query("SELECT COUNT(id) as count FROM pengumuman")->find()['count'] ?? 0);
-        $totalNotulensi  = (int)($db->query("SELECT COUNT(id) as count FROM notulensi")->find()['count'] ?? 0);
-        $totalGaleri     = (int)($db->query("SELECT COUNT(id) as count FROM galeri")->find()['count'] ?? 0);
+        $countWarga = function (string $cond = '') use ($db, $rt): int {
+            $where  = $cond ? [$cond] : [];
+            $params = [];
+            if ($rt) {
+                $where[]       = 'rt = :rt';
+                $params['rt']  = $rt;
+            }
+            $sql = 'SELECT COUNT(id) AS c FROM warga' . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
 
-        // 2. Data Warga Terbaru
-        $recentWargaRaw = $db->query("SELECT * FROM warga ORDER BY created_at DESC LIMIT 5")->get();
-        $recentWarga    = array_map(fn($row) => new Warga($row), $recentWargaRaw);
+            return (int) ($db->query($sql, $params)->find()['c'] ?? 0);
+        };
 
-        // 3. Data Notulensi Rapat Terbaru
-        $recentNotulensiRaw = $db->query("SELECT * FROM notulensi ORDER BY tanggal DESC LIMIT 5")->get();
-        $recentNotulensi    = array_map(fn($row) => new Notulensi($row), $recentNotulensiRaw);
+        $count = fn(string $table) => (int) ($db->query("SELECT COUNT(id) AS c FROM {$table}")->find()['c'] ?? 0);
 
-        // 4. Sebaran Penduduk per RT
-        $wargaPerRtRaw = $db->query("SELECT rt, COUNT(id) as total FROM warga GROUP BY rt ORDER BY rt ASC")->get();
-        $wargaPerRt    = [];
-        foreach ($wargaPerRtRaw as $row) {
-            $wargaPerRt[(int)$row['rt']] = (int)$row['total'];
+        $recentSql = "SELECT * FROM warga" . ($rt ? " WHERE rt = :rt" : "") . " ORDER BY created_at DESC LIMIT 5";
+        $recent    = $db->query($recentSql, $rt ? ['rt' => $rt] : [])->get();
+
+        $perRtSql = "SELECT rt, COUNT(id) AS total FROM warga" . ($rt ? " WHERE rt = :rt" : "") . " GROUP BY rt ORDER BY rt ASC";
+        $wargaPerRt = [];
+        foreach ($db->query($perRtSql, $rt ? ['rt' => $rt] : [])->get() as $row) {
+            $wargaPerRt[(int) $row['rt']] = (int) $row['total'];
         }
 
+        $notulen = $db->query("SELECT * FROM notulensi ORDER BY tanggal DESC LIMIT 5")->get();
+
         return view('admin/dashboard.php', [
-            'user'             => $user,
-            'totalWarga'       => $totalWarga,
-            'totalKK'          => $totalKK,
-            'totalVerified'    => $totalVerified,
-            'totalPending'     => $totalPending,
-            'totalPengumuman'  => $totalPengumuman,
-            'totalNotulensi'   => $totalNotulensi,
-            'totalGaleri'      => $totalGaleri,
-            'recentWarga'      => $recentWarga,
-            'recentNotulensi'  => $recentNotulensi,
-            'wargaPerRt'       => $wargaPerRt,
+            'user'            => $user,
+            'totalWarga'      => $countWarga(),
+            'totalKK'         => $countWarga("status_keluarga = 'kepala_keluarga'"),
+            'totalVerified'   => $countWarga("status_verifikasi = 'verified'"),
+            'totalPending'    => $countWarga("status_verifikasi = 'pending'"),
+            'totalPengumuman' => $count('pengumuman'),
+            'totalNotulensi'  => $count('notulensi'),
+            'totalGaleri'     => $count('galeri'),
+            'recentWarga'     => array_map(fn($r) => new Warga($r), $recent),
+            'recentNotulensi' => array_map(fn($r) => new Notulensi($r), $notulen),
+            'wargaPerRt'      => $wargaPerRt,
         ]);
     }
 }

@@ -21,7 +21,7 @@
                         <svg class="w-4 h-4 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
                         </svg>
-                        Kembali ke daftar pengumuman 
+                        Kembali ke daftar pengumuman
                     </a>
                     <h2 class="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
                         Buat Pengumuman Baru
@@ -39,24 +39,9 @@
             $flashError = \Core\Session::get('error');
             ?>
 
-            <?php if (!empty($flashError)): ?>
-                <div class="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-semibold max-w-4xl mx-auto mb-4 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-red-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
-                    </svg>
-                    <span><?= htmlspecialchars($flashError) ?></span>
-                </div>
-            <?php endif; ?>
-
-            <?php if (!empty($errors)): ?>
-                <div class="p-4 bg-red-50 border border-red-200 rounded-xl max-w-4xl mx-auto mb-4">
-                    <ul class="text-xs text-red-600 font-medium space-y-1">
-                        <?php foreach ($errors as $err): ?>
-                            <li>• <?= htmlspecialchars($err) ?></li>
-                        <?php endforeach; ?>
-                    </ul>
-                </div>
-            <?php endif; ?>
+            <div class="max-w-4xl mx-auto">
+                <?php require base_path('views/partials/flash.php'); ?>
+            </div>
 
             <!-- FORM CONTAINER -->
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden max-w-4xl mx-auto">
@@ -141,7 +126,7 @@
                             </svg>
                             Simpan & Terbitan
                         </button>
-                        <a href="/dashboard" class="px-6 py-3 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-sm font-bold rounded-xl transition text-center">
+                        <a href="/admin/pengumuman" class="px-6 py-3 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-sm font-bold rounded-xl transition text-center">
                             Batal
                         </a>
                     </div>

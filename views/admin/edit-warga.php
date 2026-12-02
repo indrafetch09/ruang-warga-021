@@ -2,8 +2,8 @@
 <html lang="id">
 
 <head>
-    <title>Edit Data Warga - Dasbor Pengurus RW 021</title>
-    <?php require base_path('views/partials/head.php'); ?>
+    <?php $title = "Edit Data Warga - Dasbor Pengurus RW 021";
+    require base_path('views/partials/head.php'); ?>
 </head>
 
 <body class="text-gray-800 bg-gray-50 flex flex-col min-h-screen">
@@ -46,6 +46,9 @@
                 </div>
             </div>
 
+            <!-- ALERT FLASH -->
+            <?php require base_path('views/partials/flash.php'); ?>
+
             <!-- FORM CONTAINER -->
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden max-w-4xl mx-auto">
                 <form action="/admin/warga/update" method="POST">
@@ -64,12 +67,12 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">NIK Warga <span class="text-rose-500">*</span></label>
-                                <input type="number" name="nik" value="<?= htmlspecialchars($val('nik_readable', $val('nik'))) ?>" placeholder="16 digit NIK Warga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
+                                <input type="text" inputmode="numeric" maxlength="16" name="nik" value="<?= htmlspecialchars($val('nik_readable', $val('nik'))) ?>" placeholder="16 digit NIK Warga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
                             </div>
 
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">NIK Kepala Keluarga <span class="text-rose-500">*</span></label>
-                                <input type="number" name="nik_kepala_keluarga" value="<?= htmlspecialchars($val('nik_kk_readable', $val('nik_kepala_keluarga'))) ?>" placeholder="16 digit NIK Kepala Keluarga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
+                                <input type="text" inputmode="numeric" maxlength="16" name="nik_kepala_keluarga" value="<?= htmlspecialchars($val('nik_kk_readable', $val('nik_kepala_keluarga'))) ?>" placeholder="16 digit NIK Kepala Keluarga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
                             </div>
 
                             <div class="md:col-span-2">
@@ -100,9 +103,9 @@
                             </div>
 
                             <div class="md:col-span-2">
-                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Jenis Kelamin</label>
+                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Jenis Kelamin <span class="text-rose-500">*</span></label>
                                 <?php $jk = $val('jenis_kelamin'); ?>
-                                <select name="jenis_kelamin" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer">
+                                <select name="jenis_kelamin" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer" required>
                                     <option value="L" <?= $jk === 'L' ? 'selected' : '' ?>>Laki-laki</option>
                                     <option value="P" <?= $jk === 'P' ? 'selected' : '' ?>>Perempuan</option>
                                 </select>
@@ -161,8 +164,9 @@
                         <div class="space-y-6">
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Agama</label>
-                                <?php $wAgama = strtolower($val('agama')); ?>
+                                <?php $wAgama = strtolower((string)$val('agama')); ?>
                                 <select name="agama" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer">
+                                    <option value="" <?= $wAgama === '' ? 'selected' : '' ?>>Pilih Agama (Opsional)</option>
                                     <option value="islam" <?= $wAgama === 'islam' ? 'selected' : '' ?>>Islam</option>
                                     <option value="kristen" <?= $wAgama === 'kristen' ? 'selected' : '' ?>>Kristen Protestan</option>
                                     <option value="katolik" <?= $wAgama === 'katolik' ? 'selected' : '' ?>>Katolik</option>

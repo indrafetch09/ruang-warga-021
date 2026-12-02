@@ -2,132 +2,101 @@
 
 namespace App\Controllers;
 
+use App\Models\Pengurus;
 use App\Models\Warga;
-use App\Models\User;
 use Core\App;
 use Core\Database;
 use Core\Session;
-use Core\Csrf;
 
 class PengurusController
 {
-    /**
-     * 1. Daftar Struktur Pengurus (Admin Panel)
-     */
+    private function db(): Database
+    {
+        return App::resolve(Database::class);
+    }
+
+    /** Route: ['auth','rw'] */
     public function index()
     {
-        $user = User::current();
-        if (!$user->isRw()) {
-            Session::flash('error', 'Akses ditolak. Pengurus RT tidak memiliki hak akses manajemen pengurus.');
-            return redirect('/dashboard');
-        }
+        $list = $this->db()->query(
+            "SELECT p.id, p.warga_id, p.jabatan, p.kategori_jabatan, p.urutan, p.periode,
+                    COALESCE(w.nama, p.nama) AS nama
+             FROM pengurus p
+             LEFT JOIN warga w ON w.id = p.warga_id
+             ORDER BY p.urutan ASC, p.id ASC"
+        )->get();
 
-        $db = App::resolve(Database::class);
-        $pengurusList = $db->query("SELECT * FROM pengurus ORDER BY urutan ASC, id ASC")->get();
-
-        return view('admin/pengurus.php', [
-            'user'         => $user,
-            'pengurusList' => $pengurusList
-        ]);
+        return view('admin/pengurus.php', ['pengurusList' => $list]);
     }
 
-    /**
-     * 2. Form Tambah Pengurus (Khusus Super Admin)
-     */
+    /** Route berikut: ['auth','admin'] */
     public function create()
     {
-        $user = User::current();
-        if (!$user->isAdmin()) {
-            Session::flash('error', 'Akses ditolak. Hanya Super Admin yang berhak menugaskan pengurus.');
-            return redirect('/admin/pengurus');
-        }
-
-        $wargaList = Warga::getByStatus('verified');
-
-        return view('admin/tambah-pengurus.php', [
-            'user'      => $user,
-            'wargaList' => $wargaList
-        ]);
+        return view('admin/tambah-pengurus.php', ['wargaList' => Warga::getByStatus('verified')]);
     }
 
-    /**
-     * 3. Simpan Data Pengurus Baru (Khusus Super Admin)
-     */
-    public function store()
+    private function input(?int $ignoreId = null): array
     {
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/admin/pengurus/create');
-        }
+        $err = [];
 
-        $user = User::current();
-        if (!$user->isAdmin()) {
-            Session::flash('error', 'Akses ditolak. Hanya Super Admin yang berhak menugaskan pengurus.');
-            return redirect('/admin/pengurus');
-        }
-
-        $db = App::resolve(Database::class);
-        $wargaId = $_POST['warga_id'] ?? null;
-
-        if (!$wargaId) {
-            Session::flash('error', 'Silakan cari dan pilih nama warga terlebih dahulu.');
-            return redirect('/admin/pengurus/create');
-        }
-
-        $warga = Warga::find($wargaId);
+        $wargaId = (int) ($_POST['warga_id'] ?? 0);
+        $warga   = $wargaId ? Warga::find($wargaId) : null;
         if (!$warga) {
-            Session::flash('error', 'Data warga tidak ditemukan.');
-            return redirect('/admin/pengurus/create');
+            $err[] = 'Silakan cari dan pilih warga terlebih dahulu.';
+        } elseif ($warga->status_verifikasi !== 'verified') {
+            $err[] = 'Warga yang dipilih belum terverifikasi.';
         }
 
-        $wargaIdVal   = is_object($warga) ? ($warga->id ?? null) : ($warga['id'] ?? null);
-        $wargaNamaVal = is_object($warga) ? ($warga->nama ?? '') : ($warga['nama'] ?? '');
+        $kategori = (string) ($_POST['kategori_jabatan'] ?? '');
+        $jabatan  = (string) ($_POST['jabatan'] ?? '');
 
-        // Auto-assign urutan tampilan berdasarkan kategori hirarki
-        $urutanInput = $_POST['urutan'] ?? null;
-        if (empty($urutanInput)) {
-            switch ($_POST['kategori_jabatan'] ?? '') {
-                case 'penasehat':
-                    $urutanInput = 1;
-                    break;
-                case 'ketua':
-                    $urutanInput = 2;
-                    break;
-                case 'sekretaris':
-                    $urutanInput = 3;
-                    break;
-                case 'bendahara':
-                    $urutanInput = 4;
-                    break;
-                case 'seksi':
-                    $urutanInput = 5;
-                    break;
-                case 'tim_pendukung':
-                    $urutanInput = 6;
-                    break;
-                case 'ketua_rt':
-                    $urutanInput = 7;
-                    break;
-                default:
-                    $urutanInput = 99;
-                    break;
+        if (!isset(Pengurus::JABATAN[$kategori])) {
+            $err[] = 'Kategori hirarki tidak valid.';
+        } elseif (!in_array($jabatan, Pengurus::JABATAN[$kategori], true)) {
+            $err[] = 'Jabatan tidak sesuai dengan kategori yang dipilih.';
+        } elseif (in_array($kategori, Pengurus::UNIK, true)) {
+            $sql    = "SELECT id FROM pengurus WHERE jabatan = :j" . ($ignoreId ? " AND id != :id" : "") . " LIMIT 1";
+            $params = ['j' => $jabatan] + ($ignoreId ? ['id' => $ignoreId] : []);
+            if ($this->db()->query($sql, $params)->find()) {
+                $err[] = "Jabatan {$jabatan} sudah dipegang orang lain. Cabut dulu atau edit data yang ada.";
             }
         }
 
-        // Query INSERT Bersih
-        $db->query(
-            "INSERT INTO pengurus 
-            (warga_id, nama, jabatan, kategori_jabatan, urutan, periode) 
-            VALUES 
-            (:warga_id, :nama, :jabatan, :kategori_jabatan, :urutan, :periode)",
-            [
-                'warga_id'         => $wargaIdVal,
-                'nama'             => $wargaNamaVal,
-                'jabatan'          => trim($_POST['jabatan'] ?? ''),
-                'kategori_jabatan' => $_POST['kategori_jabatan'] ?? 'seksi',
-                'urutan'           => $urutanInput,
-                'periode'          => !empty($_POST['periode']) ? trim($_POST['periode']) : '2025 - 2028'
-            ]
+        $periode = trim((string) ($_POST['periode'] ?? ''));
+        if ($periode === '') {
+            $periode = Pengurus::PERIODE_DEFAULT;
+        } elseif (mb_strlen($periode) > 50) {
+            $err[] = 'Periode maksimal 50 karakter.';
+        }
+
+        $urutan = (int) ($_POST['urutan'] ?? 0);
+        if ($urutan <= 0) {
+            $urutan = Pengurus::URUTAN[$kategori] ?? 99;
+        }
+
+        return [[
+            'warga_id'         => $wargaId,
+            'nama'             => $warga ? (string) $warga->nama : '',
+            'jabatan'          => $jabatan,
+            'kategori_jabatan' => $kategori,
+            'urutan'           => $urutan,
+            'periode'          => $periode,
+        ], $err];
+    }
+
+    public function store()
+    {
+        [$d, $err] = $this->input();
+
+        if ($err) {
+            Session::flash('errors', $err);
+            return redirect('/admin/pengurus/create');
+        }
+
+        $this->db()->query(
+            "INSERT INTO pengurus (warga_id, nama, jabatan, kategori_jabatan, urutan, periode)
+             VALUES (:warga_id, :nama, :jabatan, :kategori_jabatan, :urutan, :periode)",
+            $d
         );
 
         Session::flash('sukses', 'Pengurus RW 021 berhasil ditambahkan!');
@@ -135,125 +104,38 @@ class PengurusController
         return redirect('/admin/pengurus');
     }
 
-    /**
-     * 4. Form Edit Pengurus (Khusus Super Admin)
-     */
     public function edit()
     {
-        $user = User::current();
-        if (!$user->isAdmin()) {
-            Session::flash('error', 'Akses ditolak. Hanya Super Admin yang berhak mengedit data pengurus.');
-            return redirect('/admin/pengurus');
-        }
-
-        $id = $_GET['id'] ?? null;
-
-        if (!$id) {
-            abort(404);
-        }
-
-        $db = App::resolve(Database::class);
-        $pengurus = $db->query("SELECT * FROM pengurus WHERE id = :id", ['id' => $id])->find();
+        $id       = (int) ($_GET['id'] ?? 0);
+        $pengurus = $id ? $this->db()->query("SELECT * FROM pengurus WHERE id = :id", ['id' => $id])->find() : null;
 
         if (!$pengurus) {
             abort(404);
         }
 
-        $wargaList = Warga::getByStatus('verified');
-
-        return view('admin/edit-pengurus.php', [
-            'user'      => $user,
-            'pengurus'  => $pengurus,
-            'wargaList' => $wargaList
-        ]);
+        return view('admin/edit-pengurus.php', ['pengurus' => $pengurus, 'wargaList' => Warga::getByStatus('verified')]);
     }
 
-    /**
-     * 5. Update Data Pengurus (Khusus Super Admin)
-     */
     public function update()
     {
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/admin/pengurus');
-        }
-
-        $user = User::current();
-        if (!$user->isAdmin()) {
-            Session::flash('error', 'Akses ditolak. Hanya Super Admin yang berhak mengubah data pengurus.');
-            return redirect('/admin/pengurus');
-        }
-
-        $id = $_POST['id'] ?? null;
-        if (!$id) {
+        $id = (int) ($_POST['id'] ?? 0);
+        if (!$id || !$this->db()->query("SELECT id FROM pengurus WHERE id = :id", ['id' => $id])->find()) {
             abort(404);
         }
 
-        $wargaId = $_POST['warga_id'] ?? null;
-        if (!$wargaId) {
-            Session::flash('error', 'Silakan pilih warga terlebih dahulu.');
+        [$d, $err] = $this->input($id);
+
+        if ($err) {
+            Session::flash('errors', $err);
             return redirect('/admin/pengurus/edit?id=' . $id);
         }
 
-        $warga = Warga::find($wargaId);
-        if (!$warga) {
-            Session::flash('error', 'Data warga tidak ditemukan.');
-            return redirect('/admin/pengurus/edit?id=' . $id);
-        }
-
-        $wargaIdVal   = is_object($warga) ? ($warga->id ?? null) : ($warga['id'] ?? null);
-        $wargaNamaVal = is_object($warga) ? ($warga->nama ?? '') : ($warga['nama'] ?? '');
-
-        $urutanInput = $_POST['urutan'] ?? null;
-        if (empty($urutanInput)) {
-            switch ($_POST['kategori_jabatan'] ?? '') {
-                case 'penasehat':
-                    $urutanInput = 1;
-                    break;
-                case 'ketua':
-                    $urutanInput = 2;
-                    break;
-                case 'sekretaris':
-                    $urutanInput = 3;
-                    break;
-                case 'bendahara':
-                    $urutanInput = 4;
-                    break;
-                case 'seksi':
-                    $urutanInput = 5;
-                    break;
-                case 'tim_pendukung':
-                    $urutanInput = 6;
-                    break;
-                case 'ketua_rt':
-                    $urutanInput = 7;
-                    break;
-                default:
-                    $urutanInput = 99;
-                    break;
-            }
-        }
-
-        // Query UPDATE
-        $db = App::resolve(Database::class);
-        $db->query(
-            "UPDATE pengurus SET 
-                warga_id = :warga_id, 
-                nama = :nama, 
-                jabatan = :jabatan, 
-                kategori_jabatan = :kategori_jabatan, 
-                urutan = :urutan, 
-                periode = :periode 
-            WHERE id = :id",
-            [
-                'id'               => $id,
-                'warga_id'         => $wargaIdVal,
-                'nama'             => $wargaNamaVal,
-                'jabatan'          => trim($_POST['jabatan'] ?? ''),
-                'kategori_jabatan' => $_POST['kategori_jabatan'] ?? 'seksi',
-                'urutan'           => $urutanInput,
-                'periode'          => !empty($_POST['periode']) ? trim($_POST['periode']) : '2025 - 2028'
-            ]
+        $d['id'] = $id;
+        $this->db()->query(
+            "UPDATE pengurus SET warga_id = :warga_id, nama = :nama, jabatan = :jabatan,
+                    kategori_jabatan = :kategori_jabatan, urutan = :urutan, periode = :periode
+             WHERE id = :id",
+            $d
         );
 
         Session::flash('sukses', 'Data pengurus berhasil diperbarui!');
@@ -261,27 +143,12 @@ class PengurusController
         return redirect('/admin/pengurus');
     }
 
-    /**
-     * 6. Hapus Pengurus (Khusus Super Admin)
-     */
     public function destroy()
     {
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/admin/pengurus');
-        }
-
-        $user = User::current();
-        if (!$user->isAdmin()) {
-            Session::flash('error', 'Akses ditolak. Hanya Super Admin yang berhak menghapus data pengurus.');
-            return redirect('/admin/pengurus');
-        }
-
-        $id = $_POST['id'] ?? null;
+        $id = (int) ($_POST['id'] ?? 0);
 
         if ($id) {
-            $db = App::resolve(Database::class);
-            $db->query("DELETE FROM pengurus WHERE id = :id", ['id' => $id]);
+            $this->db()->query("DELETE FROM pengurus WHERE id = :id", ['id' => $id]);
             Session::flash('sukses', 'Pengurus berhasil dihapus.');
         }
 

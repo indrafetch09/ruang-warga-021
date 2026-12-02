@@ -11,9 +11,11 @@ class LoginForm
 {
     protected $errors = [];
 
+    private const MAX_PER_IP   = 10;  // percobaan gagal / 5 menit / IP
+    private const MAX_PER_USER = 5;   // percobaan gagal / 5 menit / username
+
     public function __construct(public array $attributes)
     {
-        // Rate limiting check: Maksimal 5 percobaan gagal per 5 menit
         $this->checkRateLimit();
 
         if (!Validator::string($attributes['identity'] ?? '', 1, 255)) {
@@ -36,15 +38,8 @@ class LoginForm
         return $instance;
     }
 
-    public function hasErrors(): bool
-    {
-        return count($this->errors) > 0;
-    }
-
-    public function errors(): array
-    {
-        return $this->errors;
-    }
+    public function hasErrors(): bool { return count($this->errors) > 0; }
+    public function errors(): array   { return $this->errors; }
 
     public function error(string $field, string $message): static
     {
@@ -55,47 +50,64 @@ class LoginForm
 
     public function throw(): void
     {
-        ValidationException::throw($this->errors(), $this->attributes);
+        // JANGAN pernah menyimpan password ke flash/session
+        $old = $this->attributes;
+        unset($old['password']);
+
+        ValidationException::throw($this->errors(), $old);
     }
 
-    /**
-     * Sederhana & Efektif: Throttle percobaan login gagal untuk mencegah brute-force
-     */
+    // ------------------------------------------------------------------
+    // Throttle berbasis DB (tidak bisa di-reset dengan membuang cookie)
+    // Tabel: lihat database/migrations.sql (login_attempts)
+    // ------------------------------------------------------------------
     protected function checkRateLimit(): void
     {
-        $key = '_login_throttle_' . md5($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-        $throttle = $_SESSION[$key] ?? ['count' => 0, 'expires' => 0];
+        try {
+            $db   = App::resolve(Database::class);
+            $ip   = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+            $user = mb_strtolower(trim((string) ($this->attributes['identity'] ?? '')));
 
-        if ($throttle['expires'] > time() && $throttle['count'] >= 5) {
-            $secondsRemaining = $throttle['expires'] - time();
-            $this->error('identity', "Terlalu banyak percobaan login gagal. Silakan tunggu {$secondsRemaining} detik.");
+            $row = $db->query(
+                "SELECT COALESCE(SUM(ip = :ip), 0) AS by_ip, COALESCE(SUM(username = :u), 0) AS by_user
+                 FROM login_attempts
+                 WHERE attempted_at > (NOW() - INTERVAL 5 MINUTE)",
+                ['ip' => $ip, 'u' => $user]
+            )->find();
+        } catch (\PDOException $e) {
+            error_log('login_attempts tidak tersedia: ' . $e->getMessage());
+            return;
+        }
+
+        if ((int) $row['by_ip'] >= self::MAX_PER_IP || (int) $row['by_user'] >= self::MAX_PER_USER) {
+            $this->error('identity', 'Terlalu banyak percobaan login gagal. Silakan tunggu beberapa menit.');
             $this->throw();
         }
     }
 
-    /**
-     * Catat kegagalan login untuk throttling
-     */
-    public static function recordFailedAttempt(): void
+    public static function recordFailedAttempt(string $identity = ''): void
     {
-        $key = '_login_throttle_' . md5($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-        $throttle = $_SESSION[$key] ?? ['count' => 0, 'expires' => 0];
-
-        if ($throttle['expires'] < time()) {
-            $throttle = ['count' => 1, 'expires' => time() + 300]; // 5 menit
-        } else {
-            $throttle['count']++;
+        try {
+            $db = App::resolve(Database::class);
+            $db->query(
+                'INSERT INTO login_attempts (ip, username) VALUES (:ip, :u)',
+                ['ip' => $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0', 'u' => mb_strtolower(trim($identity))]
+            );
+            $db->query('DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 1 DAY)');
+        } catch (\PDOException $e) {
+            error_log('login_attempts: ' . $e->getMessage());
         }
-
-        $_SESSION[$key] = $throttle;
     }
 
-    /**
-     * Bersihkan throttle setelah login berhasil
-     */
-    public static function clearRateLimit(): void
+    public static function clearRateLimit(string $identity = ''): void
     {
-        $key = '_login_throttle_' . md5($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
-        unset($_SESSION[$key]);
+        try {
+            App::resolve(Database::class)->query(
+                'DELETE FROM login_attempts WHERE ip = :ip OR username = :u',
+                ['ip' => $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0', 'u' => mb_strtolower(trim($identity))]
+            );
+        } catch (\PDOException $e) {
+            error_log('login_attempts: ' . $e->getMessage());
+        }
     }
 }

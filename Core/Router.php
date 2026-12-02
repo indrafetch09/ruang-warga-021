@@ -11,101 +11,88 @@ class Router
     public function add($method, $uri, $controller)
     {
         $this->routes[] = [
-            'uri' => $uri,
+            'uri'        => $uri,
             'controller' => $controller,
-            'method' => $method,
-            'middleware' => null
+            'method'     => $method,
+            'middleware' => [],
         ];
 
         return $this;
     }
 
-    public function get($uri, $controller)
-    {
-        return $this->add('GET', $uri, $controller);
-    }
+    public function get($uri, $controller)    { return $this->add('GET', $uri, $controller); }
+    public function post($uri, $controller)   { return $this->add('POST', $uri, $controller); }
+    public function delete($uri, $controller) { return $this->add('DELETE', $uri, $controller); }
+    public function patch($uri, $controller)  { return $this->add('PATCH', $uri, $controller); }
+    public function put($uri, $controller)    { return $this->add('PUT', $uri, $controller); }
 
-    public function post($uri, $controller)
+    /** @param string|array $keys  contoh: 'auth' atau ['auth','rw'] */
+    public function only($keys)
     {
-        return $this->add('POST', $uri, $controller);
-    }
-
-    public function delete($uri, $controller)
-    {
-        return $this->add('DELETE', $uri, $controller);
-    }
-
-    public function patch($uri, $controller)
-    {
-        return $this->add('PATCH', $uri, $controller);
-    }
-
-    public function put($uri, $controller)
-    {
-        return $this->add('PUT', $uri, $controller);
-    }
-
-    public function only($key)
-    {
-        $this->routes[array_key_last($this->routes)]['middleware'] = $key;
+        $this->routes[array_key_last($this->routes)]['middleware'] = (array) $keys;
 
         return $this;
     }
 
     public function route($uri, $method)
     {
+        $method  = strtoupper($method);
+        $uriSeen = false;
+
         foreach ($this->routes as $route) {
-            if ($route['uri'] === $uri && $route['method'] === strtoupper($method)) {
-                Middleware::resolve($route['middleware']);
+            if ($route['uri'] !== $uri) {
+                continue;
+            }
 
-                $controller = $route['controller'];
+            $uriSeen = true;
 
-                // 1. Array controller: [ControllerClass, 'methodName']
-                if (is_array($controller)) {
-                    [$class, $action] = $controller;
-                    $instance = new $class();
-                    return $instance->$action();
+            if ($route['method'] !== $method) {
+                continue;
+            }
+
+            $mw = $route['middleware'];
+
+            // Default-deny: semua /admin wajib punya middleware auth
+            if (str_starts_with($uri, '/admin') && !in_array('auth', $mw, true)) {
+                $this->abort(403);
+            }
+
+            Middleware::resolve($mw);
+            Middleware::resolve('csrf'); // semua POST/PUT/PATCH/DELETE dicek CSRF di satu pintu
+
+            return $this->dispatch($route['controller']);
+        }
+
+        $this->abort($uriSeen ? 405 : 404);
+    }
+
+    protected function dispatch($controller)
+    {
+        if (is_array($controller)) {
+            [$class, $action] = $controller;
+            return (new $class())->$action();
+        }
+
+        if (is_callable($controller)) {
+            return call_user_func($controller);
+        }
+
+        if (is_string($controller) && str_contains($controller, '@')) {
+            [$class, $action] = explode('@', $controller);
+            if (!class_exists($class)) {
+                $class = "App\\Controllers\\" . $class;
+            }
+            if (class_exists($class)) {
+                return (new $class())->$action();
+            }
+        }
+
+        if (is_string($controller)) {
+            foreach (['Http/Controllers/', 'Http/controllers/', ''] as $prefix) {
+                $path = base_path($prefix . $controller);
+                if (file_exists($path)) {
+                    return require $path;
                 }
-
-                // 2. Closure / Callable
-                if (is_callable($controller)) {
-                    return call_user_func($controller);
-                }
-
-                // 3. String controller with '@': "HomeController@index" or "App\Controllers\HomeController@index"
-                if (is_string($controller) && str_contains($controller, '@')) {
-                    [$class, $action] = explode('@', $controller);
-                    if (!class_exists($class)) {
-                        $class = "App\\Controllers\\" . $class;
-                    }
-                    if (class_exists($class)) {
-                        $instance = new $class();
-                        return $instance->$action();
-                    }
-                }
-
-                // 4. File-based controller scripts
-                if (is_string($controller)) {
-                    // Try Http/Controllers/ (Capital C)
-                    $pathCap = base_path('Http/Controllers/' . $controller);
-                    if (file_exists($pathCap)) {
-                        return require $pathCap;
-                    }
-
-                    // Try Http/controllers/ (lowercase c)
-                    $pathLow = base_path('Http/controllers/' . $controller);
-                    if (file_exists($pathLow)) {
-                        return require $pathLow;
-                    }
-
-                    // Try base_path($controller)
-                    $pathBase = base_path($controller);
-                    if (file_exists($pathBase)) {
-                        return require $pathBase;
-                    }
-                }
-
-                $this->abort(404);
             }
         }
 
@@ -114,7 +101,7 @@ class Router
 
     public function previousUrl()
     {
-        return $_SERVER['HTTP_REFERER'] ?? '/';
+        return safe_back('/');
     }
 
     public function abort($code = 404)

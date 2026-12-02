@@ -20,6 +20,7 @@
             $isRw = $user->isRw();
             $isRt = $user->isRt();
             $assignedRt = (int)($user->getRtAssigned() ?? 1);
+            $old = \Core\Session::get('old') ?? [];
             ?>
 
             <!-- HEADER SECTION -->
@@ -40,6 +41,9 @@
                 </div>
             </div>
 
+            <!-- ALERT FLASH -->
+            <?php require base_path('views/partials/flash.php'); ?>
+
             <!-- FORM CONTAINER -->
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mx-auto">
                 <form action="/admin/warga" method="POST">
@@ -57,46 +61,48 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">NIK Warga <span class="text-rose-500">*</span></label>
-                                <input type="number" name="nik" placeholder="16 digit NIK Warga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
+                                <input type="text" inputmode="numeric" maxlength="16" name="nik" value="<?= htmlspecialchars($old['nik'] ?? '') ?>" placeholder="16 digit NIK Warga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
                             </div>
 
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">NIK Kepala Keluarga <span class="text-rose-500">*</span></label>
-                                <input type="number" name="nik_kepala_keluarga" placeholder="16 digit NIK Kepala Keluarga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
+                                <input type="text" inputmode="numeric" maxlength="16" name="nik_kepala_keluarga" value="<?= htmlspecialchars($old['nik_kepala_keluarga'] ?? '') ?>" placeholder="16 digit NIK Kepala Keluarga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
                             </div>
 
                             <div class="md:col-span-2">
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Nama Lengkap (Sesuai KTP) <span class="text-rose-500">*</span></label>
-                                <input type="text" name="nama" placeholder="Masukkan nama lengkap" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
+                                <input type="text" name="nama" value="<?= htmlspecialchars($old['nama'] ?? '') ?>" placeholder="Masukkan nama lengkap" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" required />
                             </div>
 
                             <div class="md:col-span-2">
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Hubungan Dalam Keluarga (Status KK) <span class="text-rose-500">*</span></label>
+                                <?php $oldSk = $old['status_keluarga'] ?? 'kepala_keluarga'; ?>
                                 <select name="status_keluarga" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer" required>
-                                    <option value="kepala_keluarga">Kepala Keluarga</option>
-                                    <option value="istri">Istri</option>
-                                    <option value="anak">Anak</option>
-                                    <option value="orang_tua">Orang Tua / Mertua</option>
-                                    <option value="famili_lain">Famili Lain / Lainnya</option>
+                                    <option value="kepala_keluarga" <?= $oldSk === 'kepala_keluarga' ? 'selected' : '' ?>>Kepala Keluarga</option>
+                                    <option value="istri" <?= $oldSk === 'istri' ? 'selected' : '' ?>>Istri</option>
+                                    <option value="anak" <?= $oldSk === 'anak' ? 'selected' : '' ?>>Anak</option>
+                                    <option value="orang_tua" <?= $oldSk === 'orang_tua' ? 'selected' : '' ?>>Orang Tua / Mertua</option>
+                                    <option value="famili_lain" <?= $oldSk === 'famili_lain' ? 'selected' : '' ?>>Famili Lain / Lainnya</option>
                                 </select>
                             </div>
 
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Tempat Lahir</label>
-                                <input type="text" name="tempat_lahir" placeholder="Contoh: Tangerang" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" />
+                                <input type="text" name="tempat_lahir" value="<?= htmlspecialchars($old['tempat_lahir'] ?? '') ?>" placeholder="Contoh: Tangerang" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold" />
                             </div>
 
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Tanggal Lahir</label>
-                                <input type="date" name="tanggal_lahir" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold text-gray-700" />
+                                <input type="date" name="tanggal_lahir" value="<?= htmlspecialchars($old['tanggal_lahir'] ?? '') ?>" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold text-gray-700" />
                             </div>
 
                             <div class="md:col-span-2">
-                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Jenis Kelamin</label>
-                                <select name="jenis_kelamin" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer">
-                                    <option value="" disabled selected>Pilih Jenis Kelamin</option>
-                                    <option value="L">Laki-laki</option>
-                                    <option value="P">Perempuan</option>
+                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Jenis Kelamin <span class="text-rose-500">*</span></label>
+                                <?php $oldJk = $old['jenis_kelamin'] ?? ''; ?>
+                                <select name="jenis_kelamin" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer" required>
+                                    <option value="" disabled <?= $oldJk === '' ? 'selected' : '' ?>>Pilih Jenis Kelamin</option>
+                                    <option value="L" <?= $oldJk === 'L' ? 'selected' : '' ?>>Laki-laki</option>
+                                    <option value="P" <?= $oldJk === 'P' ? 'selected' : '' ?>>Perempuan</option>
                                 </select>
                             </div>
                         </div>
@@ -119,10 +125,11 @@
                                     <input type="hidden" name="rt" value="<?= $assignedRt ?>">
                                     <input type="text" value="RT <?= sprintf('%02d', $assignedRt) ?> (Wilayah Anda)" class="w-full px-4 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-bold text-purple-700 cursor-not-allowed" readonly />
                                 <?php else: ?>
+                                    <?php $oldRt = (int)($old['rt'] ?? 0); ?>
                                     <select name="rt" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-sm font-semibold cursor-pointer" required>
-                                        <option value="" disabled selected>Pilih RT asal warga</option>
+                                        <option value="" disabled <?= $oldRt === 0 ? 'selected' : '' ?>>Pilih RT asal warga</option>
                                         <?php for ($i = 1; $i <= 10; $i++): ?>
-                                            <option value="<?= $i ?>">RT <?= sprintf('%02d', $i) ?></option>
+                                            <option value="<?= $i ?>" <?= $oldRt === $i ? 'selected' : '' ?>>RT <?= sprintf('%02d', $i) ?></option>
                                         <?php endfor; ?>
                                     </select>
                                 <?php endif; ?>
@@ -131,11 +138,11 @@
                             <div class="grid grid-cols-2 gap-3">
                                 <div>
                                     <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Blok <span class="text-rose-500">*</span></label>
-                                    <input type="text" name="blok" placeholder="Misal: TA 14" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-sm font-semibold" required />
+                                    <input type="text" name="blok" value="<?= htmlspecialchars($old['blok'] ?? '') ?>" placeholder="Misal: TA 14" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-sm font-semibold" required />
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">No. Rumah <span class="text-rose-500">*</span></label>
-                                    <input type="text" name="nomor" placeholder="Misal: 11" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-sm font-semibold" required />
+                                    <input type="text" name="nomor" value="<?= htmlspecialchars($old['nomor'] ?? '') ?>" placeholder="Misal: 11" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition text-sm font-semibold" required />
                                 </div>
                             </div>
                         </div>
@@ -153,14 +160,15 @@
                         <div class="space-y-6">
                             <div>
                                 <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Agama</label>
+                                <?php $oldAgama = $old['agama'] ?? ''; ?>
                                 <select name="agama" class="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 transition text-sm font-semibold cursor-pointer">
-                                    <option value="" disabled selected>Pilih Agama</option>
-                                    <option value="islam">Islam</option>
-                                    <option value="kristen">Kristen Protestan</option>
-                                    <option value="katolik">Katolik</option>
-                                    <option value="hindu">Hindu</option>
-                                    <option value="buddha">Buddha</option>
-                                    <option value="konghucu">Konghucu</option>
+                                    <option value="" <?= $oldAgama === '' ? 'selected' : '' ?>>Pilih Agama (Opsional)</option>
+                                    <option value="islam" <?= $oldAgama === 'islam' ? 'selected' : '' ?>>Islam</option>
+                                    <option value="kristen" <?= $oldAgama === 'kristen' ? 'selected' : '' ?>>Kristen Protestan</option>
+                                    <option value="katolik" <?= $oldAgama === 'katolik' ? 'selected' : '' ?>>Katolik</option>
+                                    <option value="hindu" <?= $oldAgama === 'hindu' ? 'selected' : '' ?>>Hindu</option>
+                                    <option value="buddha" <?= $oldAgama === 'buddha' ? 'selected' : '' ?>>Buddha</option>
+                                    <option value="konghucu" <?= $oldAgama === 'konghucu' ? 'selected' : '' ?>>Konghucu</option>
                                 </select>
                             </div>
 
@@ -216,7 +224,7 @@
     </div>
 
     <script>
-        window.currentPekerjaan = "Karyawan Swasta";
+        window.currentPekerjaan = <?= json_encode($old['pekerjaan'] ?? 'Karyawan Swasta') ?>;
     </script>
     <script src="/script.js"></script>
 </body>

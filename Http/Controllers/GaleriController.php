@@ -4,304 +4,197 @@ namespace App\Controllers;
 
 use Core\App;
 use Core\Database;
+use Core\File;
 use Core\Session;
-use Core\Csrf;
-use App\Models\Galeri;
+use Core\Validator;
 
 class GaleriController
 {
-    /**
-     * 1. Menampilkan Halaman Galeri Foto (Sisi Publik & Admin)
-     */
+    private const KATEGORI = ['sosial', 'perayaan', 'kesehatan', 'pertemuan', 'lainnya'];
+    private const DIR      = 'public/uploads/galeri/';
+    private const FOTO     = [
+        'ext'    => ['jpg', 'jpeg', 'png', 'webp'],
+        'mime'   => ['image/jpeg', 'image/png', 'image/webp'],
+        'max'    => 10 * 1024 * 1024,
+        'prefix' => 'galeri_',
+        'image'  => true,
+    ];
+
+    private function db(): Database
+    {
+        return App::resolve(Database::class);
+    }
+
+    /** Publik: /galeri */
     public function index()
     {
         $kategori = $_GET['kategori'] ?? '';
-
-        if (!empty($kategori)) {
-            $galeriList = Galeri::where('kategori', $kategori);
-        } else {
-            $galeriList = Galeri::all();
+        if (!in_array($kategori, self::KATEGORI, true)) {
+            $kategori = '';
         }
 
-        return view('user/galeri.php', [
-            'galeriList' => $galeriList,
-            'kategori'   => $kategori
-        ]);
+        $sql    = "SELECT * FROM galeri" . ($kategori ? " WHERE kategori = :k" : "") . " ORDER BY tanggal DESC, id DESC";
+        $rows   = $this->db()->query($sql, $kategori ? ['k' => $kategori] : [])->get();
+        $galeri = array_map(fn($r) => new \App\Models\Galeri($r), $rows);
+
+        return view('user/galeri.php', ['galeriList' => $galeri, 'kategori' => $kategori]);
     }
 
-    /**
-     * 2. Menampilkan Form Tambah Galeri (Khusus Admin)
-     */
     public function create()
     {
-        $db = App::resolve(Database::class);
-        $recentGaleri = $db->query("SELECT * FROM " . (Galeri::$table ?? 'galeri') . " ORDER BY created_at DESC LIMIT 6")->get();
+        $recent = $this->db()->query("SELECT * FROM galeri ORDER BY created_at DESC LIMIT 6")->get();
 
-        return view('admin/tambah-galeri.php', [
-            'recentGaleri' => $recentGaleri
-        ]);
+        return view('admin/tambah-galeri.php', ['recentGaleri' => $recent]);
     }
 
-    /**
-     * 3. Memproses Simpan Data & Upload Foto Galeri Baru
-     */
+    private function input(): array
+    {
+        $err      = [];
+        $judul    = trim((string) ($_POST['judul'] ?? ''));
+        $tanggal  = (string) ($_POST['tanggal'] ?? date('Y-m-d'));
+        $kategori = (string) ($_POST['kategori'] ?? '');
+
+        if (!Validator::string($judul, 3, 150))        { $err[] = 'Judul harus 3-150 karakter.'; }
+        if (!Validator::date($tanggal))                { $err[] = 'Tanggal tidak valid.'; }
+        if (!in_array($kategori, self::KATEGORI, true)) { $err[] = 'Silakan pilih kategori kegiatan yang valid.'; }
+
+        return [[
+            'judul'     => $judul,
+            'tanggal'   => $tanggal,
+            'kategori'  => $kategori,
+            'deskripsi' => trim((string) ($_POST['deskripsi'] ?? '')),
+        ], $err];
+    }
+
     public function store()
     {
-        // 1. Verifikasi CSRF
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
+        [$data, $err] = $this->input();
+
+        if (!$err) {
+            try {
+                $file = File::upload('foto_file', self::DIR, self::FOTO);
+                if (!$file) {
+                    $err[] = 'File foto wajib diunggah!';
+                }
+            } catch (\RuntimeException $e) {
+                $err[] = $e->getMessage();
+            }
+        }
+
+        if ($err) {
+            Session::flash('errors', $err);
             Session::flash('old', $_POST);
             return redirect('/admin/galeri/create');
         }
 
-        $db = App::resolve(Database::class);
-
-        // 2. Validasi Kategori sesuai ENUM MySQL
-        $allowedKategori = ['sosial', 'perayaan', 'kesehatan', 'pertemuan', 'lainnya'];
-        $kategoriInput   = $_POST['kategori'] ?? '';
-
-        if (!in_array($kategoriInput, $allowedKategori)) {
-            Session::flash('error', 'Silakan pilih kategori kegiatan yang valid.');
-            Session::flash('old', $_POST);
-            return redirect('/admin/galeri/create');
-        }
-
-        // 3. Process Upload Foto
-        $fileName = null;
-
-        if (isset($_FILES['foto_file']) && $_FILES['foto_file']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = base_path('public/uploads/galeri/');
-
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0777, true);
-            }
-
-            $fileExtension     = strtolower(pathinfo($_FILES['foto_file']['name'], PATHINFO_EXTENSION));
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
-
-            if (!in_array($fileExtension, $allowedExtensions)) {
-                Session::flash('error', 'Format foto tidak diizinkan. Hanya menerima JPG, JPEG, PNG, atau WEBP.');
-                Session::flash('old', $_POST);
-                return redirect('/admin/galeri/create');
-            }
-
-            if ($_FILES['foto_file']['size'] > 10485760) {
-                Session::flash('error', 'Ukuran foto maksimal 10MB.');
-                Session::flash('old', $_POST);
-                return redirect('/admin/galeri/create');
-            }
-
-            $fileName   = uniqid('galeri_') . '.' . $fileExtension;
-            $targetFile = $uploadDir . $fileName;
-
-            if (!move_uploaded_file($_FILES['foto_file']['tmp_name'], $targetFile)) {
-                Session::flash('error', 'Sistem gagal memindahkan file unggahan.');
-                Session::flash('old', $_POST);
-                return redirect('/admin/galeri/create');
-            }
-        } else {
-            Session::flash('error', 'File foto wajib diunggah!');
-            Session::flash('old', $_POST);
-            return redirect('/admin/galeri/create');
-        }
-
-        // 4. Insert Data ke Database
-        $db->query(
-            "INSERT INTO " . (Galeri::$table ?? 'galeri') . " (judul, tanggal, kategori, deskripsi, file_foto) 
+        $data['file_foto'] = $file;
+        $this->db()->query(
+            "INSERT INTO galeri (judul, tanggal, kategori, deskripsi, file_foto)
              VALUES (:judul, :tanggal, :kategori, :deskripsi, :file_foto)",
-            [
-                'judul'     => trim($_POST['judul'] ?? ''),
-                'tanggal'   => $_POST['tanggal'] ?? date('Y-m-d'),
-                'kategori'  => $kategoriInput,
-                'deskripsi' => trim($_POST['deskripsi'] ?? ''),
-                'file_foto' => $fileName
-            ]
+            $data
         );
 
         Session::flash('sukses', 'Dokumentasi berhasil ditambahkan ke Galeri Warga.');
 
-        return redirect('/admin/galeri/create');
+        return redirect('/admin/galeri');
     }
 
-    /**
-     * 4. Menampilkan Form Edit Galeri (Khusus Admin)
-     */
     public function edit()
     {
-        $id = $_GET['id'] ?? null;
-
-        if (!$id) {
-            abort(404);
-        }
-
-        $db = App::resolve(Database::class);
-        $galeri = $db->query("SELECT * FROM " . (Galeri::$table ?? 'galeri') . " WHERE id = :id", ['id' => $id])->find();
+        $id     = (int) ($_GET['id'] ?? 0);
+        $galeri = $id ? $this->db()->query("SELECT * FROM galeri WHERE id = :id", ['id' => $id])->find() : null;
 
         if (!$galeri) {
             abort(404);
         }
 
-        return view('admin/edit-galeri.php', [
-            'galeri' => $galeri
-        ]);
+        return view('admin/edit-galeri.php', ['galeri' => $galeri]);
     }
 
-    /**
-     * 5. Memproses Update Data & Ganti Foto Galeri
-     */
     public function update()
     {
-        // 1. Verifikasi CSRF
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/admin/galeri/create');
-        }
+        $id   = (int) ($_POST['id'] ?? 0);
+        $lama = $id ? $this->db()->query("SELECT * FROM galeri WHERE id = :id", ['id' => $id])->find() : null;
 
-        $id = $_POST['id'] ?? null;
-        if (!$id) {
+        if (!$lama) {
             abort(404);
         }
 
-        $db = App::resolve(Database::class);
+        [$data, $err] = $this->input();
+        $fileBaru = null;
 
-        // Ambil data galeri lama untuk mengecek file foto yang tersimpan
-        $galeriLama = $db->query("SELECT * FROM " . (Galeri::$table ?? 'galeri') . " WHERE id = :id", ['id' => $id])->find();
-        if (!$galeriLama) {
-            abort(404);
+        if (!$err) {
+            try {
+                $fileBaru = File::upload('foto_file', self::DIR, self::FOTO);
+            } catch (\RuntimeException $e) {
+                $err[] = $e->getMessage();
+            }
         }
 
-        // 2. Validasi Kategori
-        $allowedKategori = ['sosial', 'perayaan', 'kesehatan', 'pertemuan', 'lainnya'];
-        $kategoriInput   = $_POST['kategori'] ?? '';
-
-        if (!in_array($kategoriInput, $allowedKategori)) {
-            Session::flash('error', 'Silakan pilih kategori kegiatan yang valid.');
+        if ($err) {
+            Session::flash('errors', $err);
             return redirect('/admin/galeri/edit?id=' . $id);
         }
 
-        $fileName = $galeriLama['file_foto']; // Default pakai foto lama
+        $data['file_foto'] = $fileBaru ?: $lama['file_foto'];
+        $data['id']        = $id;
 
-        // 3. Jika Ada File Foto Baru Ditimpa/Diunggah
-        if (isset($_FILES['foto_file']) && $_FILES['foto_file']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = base_path('public/uploads/galeri/');
-
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0777, true);
-            }
-
-            $fileExtension     = strtolower(pathinfo($_FILES['foto_file']['name'], PATHINFO_EXTENSION));
-            $allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
-
-            if (!in_array($fileExtension, $allowedExtensions)) {
-                Session::flash('error', 'Format foto tidak diizinkan. Hanya menerima JPG, JPEG, PNG, atau WEBP.');
-                return redirect('/admin/galeri/edit?id=' . $id);
-            }
-
-            if ($_FILES['foto_file']['size'] > 10485760) {
-                Session::flash('error', 'Ukuran foto baru maksimal 10MB.');
-                return redirect('/admin/galeri/edit?id=' . $id);
-            }
-
-            $newFileName = uniqid('galeri_') . '.' . $fileExtension;
-            $targetFile  = $uploadDir . $newFileName;
-
-            if (move_uploaded_file($_FILES['foto_file']['tmp_name'], $targetFile)) {
-                // Hapus foto lama dari disk jika ada
-                if (!empty($galeriLama['file_foto']) && file_exists($uploadDir . $galeriLama['file_foto'])) {
-                    unlink($uploadDir . $galeriLama['file_foto']);
-                }
-                $fileName = $newFileName;
-            } else {
-                Session::flash('error', 'Sistem gagal memindahkan file foto baru.');
-                return redirect('/admin/galeri/edit?id=' . $id);
-            }
-        }
-
-        // 4. Update Database
-        $db->query(
-            "UPDATE " . (Galeri::$table ?? 'galeri') . " SET 
-                judul = :judul, 
-                tanggal = :tanggal, 
-                kategori = :kategori, 
-                deskripsi = :deskripsi, 
-                file_foto = :file_foto 
-            WHERE id = :id",
-            [
-                'id'        => $id,
-                'judul'     => trim($_POST['judul'] ?? ''),
-                'tanggal'   => $_POST['tanggal'] ?? date('Y-m-d'),
-                'kategori'  => $kategoriInput,
-                'deskripsi' => trim($_POST['deskripsi'] ?? ''),
-                'file_foto' => $fileName
-            ]
+        $this->db()->query(
+            "UPDATE galeri SET judul = :judul, tanggal = :tanggal, kategori = :kategori,
+                    deskripsi = :deskripsi, file_foto = :file_foto
+             WHERE id = :id",
+            $data
         );
+
+        if ($fileBaru) {
+            File::delete(self::DIR, $lama['file_foto']);
+        }
 
         Session::flash('sukses', 'Dokumentasi galeri berhasil diperbarui!');
 
-        return redirect('/admin/galeri/create');
+        return redirect('/admin/galeri');
     }
 
-    /**
-     * 6. Memproses Hapus Data Galeri beserta File Fotonya
-     */
     public function destroy()
     {
-        // 1. Verifikasi CSRF
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/admin/galeri/create');
+        $id     = (int) ($_POST['id'] ?? 0);
+        $galeri = $id ? $this->db()->query("SELECT * FROM galeri WHERE id = :id", ['id' => $id])->find() : null;
+
+        if ($galeri) {
+            $this->db()->query("DELETE FROM galeri WHERE id = :id", ['id' => $id]);
+            File::delete(self::DIR, $galeri['file_foto']);
+            Session::flash('sukses', 'Dokumentasi galeri berhasil dihapus.');
         }
 
-        $id = $_POST['id'] ?? null;
-
-        if ($id) {
-            $db = App::resolve(Database::class);
-            $galeri = $db->query("SELECT * FROM " . (Galeri::$table ?? 'galeri') . " WHERE id = :id", ['id' => $id])->find();
-
-            if ($galeri) {
-                // Hapus file fisik dari folder uploads
-                $uploadDir = base_path('public/uploads/galeri/');
-                if (!empty($galeri['file_foto']) && file_exists($uploadDir . $galeri['file_foto'])) {
-                    unlink($uploadDir . $galeri['file_foto']);
-                }
-
-                // Hapus rekord dari database
-                $db->query("DELETE FROM " . (Galeri::$table ?? 'galeri') . " WHERE id = :id", ['id' => $id]);
-                Session::flash('sukses', 'Dokumentasi galeri berhasil dihapus.');
-            }
-        }
-
-        return redirect('/admin/galeri/create');
+        return redirect('/admin/galeri');
     }
 
     public function adminIndex()
     {
-        $db = App::resolve(Database::class);
-
-        $search   = $_GET['search'] ?? '';
+        $search   = trim((string) ($_GET['search'] ?? ''));
         $kategori = $_GET['kategori'] ?? '';
-
-        $query  = "SELECT * FROM " . (Galeri::$table ?? 'galeri') . " WHERE 1=1";
-        $params = [];
-
-        if (!empty($search)) {
-            $query .= " AND (judul LIKE :search OR deskripsi LIKE :search)";
-            $params['search'] = "%{$search}%";
+        if (!in_array($kategori, self::KATEGORI, true)) {
+            $kategori = '';
         }
 
-        if (!empty($kategori)) {
-            $query .= " AND kategori = :kategori";
+        $sql    = "SELECT * FROM galeri WHERE 1=1";
+        $params = [];
+
+        if ($search !== '') {
+            $sql .= " AND (judul LIKE :s1 OR deskripsi LIKE :s2)";
+            $params['s1'] = $params['s2'] = "%{$search}%";
+        }
+        if ($kategori !== '') {
+            $sql .= " AND kategori = :kategori";
             $params['kategori'] = $kategori;
         }
 
-        $query .= " ORDER BY tanggal DESC, created_at DESC";
-
-        $galeriList = $db->query($query, $params)->get();
+        $sql .= " ORDER BY tanggal DESC, created_at DESC";
 
         return view('admin/galeri.php', [
-            'galeriList' => $galeriList,
+            'galeriList' => $this->db()->query($sql, $params)->get(),
             'search'     => $search,
-            'kategori'   => $kategori
+            'kategori'   => $kategori,
         ]);
     }
 }

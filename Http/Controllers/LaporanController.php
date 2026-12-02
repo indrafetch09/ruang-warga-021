@@ -2,84 +2,83 @@
 
 namespace App\Controllers;
 
+use App\Models\LaporanBulanan;
 use Core\App;
 use Core\Database;
 use Core\Session;
-use App\Models\LaporanBulanan;
 
+/** index: ['auth'] | create & store: ['auth','rw'] */
 class LaporanController
 {
-    /**
-     * 1. Menampilkan Daftar Laporan Bulanan
-     */
+    private function db(): Database
+    {
+        return App::resolve(Database::class);
+    }
+
     public function index()
     {
-        $db = App::resolve(Database::class);
-        $id = $_GET['id'] ?? null;
+        $id = (int) ($_GET['id'] ?? 0);
 
         if ($id) {
             $laporan = LaporanBulanan::find($id);
             if (!$laporan) {
                 abort(404);
             }
-            return view('admin/laporan/show.view.php', [
-                'heading' => 'Detail Laporan Bulanan',
-                'laporan' => $laporan
-            ]);
+            return view('admin/laporan/show.view.php', ['heading' => 'Detail Laporan Bulanan', 'laporan' => $laporan]);
         }
 
-        $laporansRaw = $db->query('SELECT * FROM ' . LaporanBulanan::$table . ' ORDER BY tahun DESC, bulan DESC')->get();
-        $laporans    = array_map(fn($row) => new LaporanBulanan($row), $laporansRaw);
+        $rows = $this->db()->query('SELECT * FROM ' . LaporanBulanan::$table . ' ORDER BY tahun DESC, bulan DESC')->get();
 
         return view('admin/laporan/index.view.php', [
             'heading'  => 'Laporan Bulanan',
-            'laporans' => $laporans
+            'laporans' => array_map(fn($r) => new LaporanBulanan($r), $rows),
         ]);
     }
 
-    /**
-     * 2. Form Tambah / Edit Laporan Bulanan
-     */
     public function create()
     {
-        $id = $_GET['id'] ?? null;
+        $id      = (int) ($_GET['id'] ?? 0);
+        $laporan = $id ? LaporanBulanan::find($id) : null;
 
-        $laporan = null;
-        $heading = 'Tambah Laporan Bulanan';
-
-        if ($id) {
-            $laporan = LaporanBulanan::find($id);
-            $heading = 'Edit Laporan Bulanan';
+        if ($id && !$laporan) {
+            abort(404);
         }
 
         return view('admin/laporan/create.view.php', [
-            'heading' => $heading,
-            'laporan' => $laporan
+            'heading' => $id ? 'Edit Laporan Bulanan' : 'Tambah Laporan Bulanan',
+            'laporan' => $laporan,
         ]);
     }
 
-    /**
-     * 3. Simpan Data Laporan Bulanan
-     */
     public function store()
     {
-        $db = App::resolve(Database::class);
+        $id    = (int) ($_POST['id'] ?? 0);
+        $bulan = (int) ($_POST['bulan'] ?? 0);
+        $tahun = (int) ($_POST['tahun'] ?? 0);
 
-        $id    = $_POST['id'] ?? null;
-        $bulan = (int)($_POST['bulan'] ?? date('n'));
-        $tahun = (int)($_POST['tahun'] ?? date('Y'));
+        if ($bulan < 1 || $bulan > 12 || $tahun < 2000 || $tahun > 2100) {
+            Session::flash('error', 'Bulan (1-12) dan tahun (2000-2100) tidak valid.');
+            redirect('/laporan/create' . ($id ? '?id=' . $id : ''));
+        }
+
+        $dupe = $this->db()->query(
+            'SELECT id FROM ' . LaporanBulanan::$table . ' WHERE bulan = :b AND tahun = :t' . ($id ? ' AND id != :id' : '') . ' LIMIT 1',
+            ['b' => $bulan, 't' => $tahun] + ($id ? ['id' => $id] : [])
+        )->find();
+
+        if ($dupe) {
+            Session::flash('error', 'Laporan untuk bulan dan tahun tersebut sudah ada.');
+            redirect('/laporan/create' . ($id ? '?id=' . $id : ''));
+        }
 
         if ($id) {
-            $db->query(
-                "UPDATE " . LaporanBulanan::$table . " SET bulan = :bulan, tahun = :tahun, updated_at = NOW() WHERE id = :id",
-                ['bulan' => $bulan, 'tahun' => $tahun, 'id' => $id]
+            $this->db()->query(
+                'UPDATE ' . LaporanBulanan::$table . ' SET bulan = :b, tahun = :t, updated_at = NOW() WHERE id = :id',
+                ['b' => $bulan, 't' => $tahun, 'id' => $id]
             );
             Session::flash('sukses', 'Laporan bulanan berhasil diperbarui.');
         } else {
-            $db->query(
-                "INSERT INTO " . LaporanBulanan::$table . " (bulan, tahun) VALUES (:bulan, :tahun)",
-                ['bulan' => $bulan, 'tahun' => $tahun]
-            );
+            $this->db()->query('INSERT INTO ' . LaporanBulanan::$table . ' (bulan, tahun) VALUES (:b, :t)', ['b' => $bulan, 't' => $tahun]);
             Session::flash('sukses', 'Laporan bulanan berhasil dibuat.');
         }
 

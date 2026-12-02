@@ -6,21 +6,27 @@ class Middleware
 {
     public const MAP = [
         'guest' => Guest::class,
-        'auth' => Authenticated::class
+        'auth'  => Authenticated::class,
+        'csrf'  => VerifyCsrf::class,
+        'rw'    => RwOnly::class,
+        'admin' => AdminOnly::class,
     ];
 
-    public static function resolve($key)
+    /** @param string|array|null $keys */
+    public static function resolve($keys): void
     {
-        if (!$key) {
+        if (!$keys) {
             return;
         }
 
-        $middleware = static::MAP[$key] ?? false;
+        foreach ((array) $keys as $key) {
+            $class = static::MAP[$key] ?? null;
 
-        if (!$middleware) {
-            throw new \Exception("No matching middleware found for key '{$key}'.");
+            if (!$class) {
+                throw new \Exception("No matching middleware found for key '{$key}'.");
+            }
+
+            (new $class)->handle();
         }
-
-        (new $middleware)->handle();
     }
 }

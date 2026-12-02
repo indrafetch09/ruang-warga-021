@@ -2,68 +2,54 @@
 
 namespace App\Models;
 
-use Core\Model;
 use Core\Authenticator;
-use Core\Session;
+use Core\Model;
 
 class User extends Model
 {
     public static $table = 'users';
+    protected static array $hidden = ['password'];
 
     /**
-     * Dapatkan user yang sedang login saat ini sebagai instance Model User
+     * User yang sedang login. Tidak ada fallback: kalau belum login -> /login.
+     * Role & RT sudah disegarkan dari DB oleh middleware Authenticated pada setiap request.
      */
     public static function current(): self
     {
-        $userData = Authenticator::user() ?? Session::get('user') ?? [
-            'id'          => null,
-            'username'    => 'rw021',
-            'role'        => 'pengurus_rw',
-            'rt_assigned' => null
-        ];
+        $data = Authenticator::user();
 
-        return (is_object($userData) && $userData instanceof self)
-            ? $userData
-            : new self(is_object($userData) ? get_object_vars($userData) : $userData);
+        if (!$data || empty($data['id'])) {
+            redirect('/login');
+        }
+
+        return new self($data);
     }
 
-    /**
-     * Cek apakah user adalah Super Admin
-     */
     public function isAdmin(): bool
     {
-        return in_array($this->role ?? '', ['admin']);
+        return ($this->role ?? '') === 'admin';
     }
 
-    /**
-     * Cek apakah user adalah Super Admin atau Pengurus RW
-     */
     public function isRw(): bool
     {
-        return in_array($this->role ?? '', ['admin', 'pengurus_rw', 'rw']);
+        return in_array($this->role ?? '', Authenticator::ROLES_RW, true);
     }
 
-    /**
-     * Cek apakah user adalah Pengurus RT
-     */
     public function isRt(): bool
     {
-        return in_array($this->role ?? '', ['pengurus_rt', 'rt']);
+        return in_array($this->role ?? '', Authenticator::ROLES_RT, true);
     }
 
-    /**
-     * Ambil nomor RT jika user adalah pengurus RT (contoh return: "01", "02")
-     */
+    /** "01".."10" untuk pengurus RT, selain itu null */
     public function getRtAssigned(): ?string
     {
-        $rt = $this->rt_assigned ?? $this->rt ?? null;
-        return $rt !== null ? sprintf('%02d', (int)$rt) : null;
+        $rt = $this->rt_assigned ?? null;
+
+        return ($rt !== null && $rt !== '') ? sprintf('%02d', (int) $rt) : null;
     }
 
-    /**
-     * Relasi ke tabel Warga
-     */
-    public function warga()
+    /** Warga yang diinput oleh user ini */
+    public function wargaDiinput()
     {
         return $this->hasMany(Warga::class, 'created_by');
     }

@@ -29,13 +29,31 @@
     <div class="py-10 bg-white flex-1">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
 
+            <?php
+            $currentSearch   = $search ?? ($_GET['q'] ?? '');
+            $currentKategori = $kategori ?? ($_GET['kategori'] ?? '');
+            $currentTahun    = (string)($tahun ?? ($_GET['tahun'] ?? ''));
+            $availableYears  = !empty($tahunList) ? $tahunList : [date('Y')];
+            $currentPage     = max(1, (int)($page ?? 1));
+            $maxPages        = max(1, (int)($totalPages ?? 1));
+            $buildPageUrl    = function ($p) use ($currentSearch, $currentKategori, $currentTahun) {
+                $params = array_filter([
+                    'q'        => $currentSearch,
+                    'kategori' => $currentKategori,
+                    'tahun'    => $currentTahun,
+                    'page'     => $p > 1 ? $p : null,
+                ]);
+                return '/notulensi' . (!empty($params) ? '?' . http_build_query($params) : '');
+            };
+            ?>
+
             <!-- Filter & Search Bar (Method GET) -->
             <form action="/notulensi" method="GET" class="bg-white border border-gray-200 p-4 rounded-lg shadow-sm mb-10 flex flex-col md:flex-row gap-4 items-center justify-between">
                 <div class="w-full md:w-1/2 relative">
                     <svg class="w-5 h-5 text-gray-400 absolute left-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                     </svg>
-                    <input type="text" name="q" value="<?= htmlspecialchars($_GET['q'] ?? '') ?>" placeholder="Cari judul atau kata kunci rapat..."
+                    <input type="text" name="q" value="<?= htmlspecialchars($currentSearch) ?>" placeholder="Cari judul atau kata kunci rapat..."
                         class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition text-sm" />
                 </div>
 
@@ -43,26 +61,27 @@
                     <select name="kategori" onchange="this.form.submit()"
                         class="w-full md:w-auto px-4 py-2.5 border border-gray-300 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 bg-white cursor-pointer">
                         <option value="">Semua Kategori</option>
-                        <option value="rutin" <?= ($_GET['kategori'] ?? '') === 'rutin' ? 'selected' : '' ?>>Rapat Rutin</option>
-                        <option value="khusus" <?= ($_GET['kategori'] ?? '') === 'khusus' ? 'selected' : '' ?>>Rapat Khusus</option>
-                        <option value="laporan" <?= ($_GET['kategori'] ?? '') === 'laporan' ? 'selected' : '' ?>>Laporan Kas</option>
+                        <option value="rutin" <?= $currentKategori === 'rutin' ? 'selected' : '' ?>>Rapat Rutin</option>
+                        <option value="khusus" <?= $currentKategori === 'khusus' ? 'selected' : '' ?>>Rapat Khusus</option>
+                        <option value="laporan" <?= $currentKategori === 'laporan' ? 'selected' : '' ?>>Laporan Kas</option>
                     </select>
 
                     <select name="tahun" onchange="this.form.submit()"
                         class="w-full md:w-auto px-4 py-2.5 border border-gray-300 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 bg-white cursor-pointer">
-                        <option value="2026" <?= ($_GET['tahun'] ?? '2026') === '2026' ? 'selected' : '' ?>>2026</option>
-                        <option value="2025" <?= ($_GET['tahun'] ?? '') === '2025' ? 'selected' : '' ?>>2025</option>
+                        <option value="">Semua Tahun</option>
+                        <?php foreach ($availableYears as $y): ?>
+                            <option value="<?= htmlspecialchars((string)$y) ?>" <?= $currentTahun === (string)$y ? 'selected' : '' ?>>
+                                <?= htmlspecialchars((string)$y) ?>
+                            </option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
             </form>
 
-            <!-- List of Notulensi (100% Dynamic from Database) -->
-            <?php
-            $listNotulensi = $notulensiList ?? $notulensi ?? [];
-            ?>
+            <!-- List of Notulensi -->
+            <?php $listNotulensi = $notulensiList ?? []; ?>
 
             <?php if (empty($listNotulensi)): ?>
-                <!-- EMPTY STATE NOTULENSI -->
                 <div class="py-16 text-center bg-gray-50 rounded-lg border border-dashed border-gray-300">
                     <svg class="w-16 h-16 text-gray-400 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
@@ -86,9 +105,9 @@
                         $ringkasanVal = $isObj ? ($item->hasil_pembahasan ?? $item->agenda ?? '') : ($item['ringkasan'] ?? '');
 
                         $badgeColor = match (strtolower($katVal)) {
-                            'khusus' => 'text-purple-600 bg-purple-50 border-l-purple-500',
-                            'laporan' => 'text-amber-600 bg-amber-50 border-l-amber-500',
-                            default => 'text-emerald-600 bg-emerald-50 border-l-emerald-500',
+                            'khusus' => 'text-purple-600 bg-purple-50',
+                            'laporan' => 'text-amber-600 bg-amber-50',
+                            default => 'text-emerald-600 bg-emerald-50',
                         };
                         $borderColor = match (strtolower($katVal)) {
                             'khusus' => 'border-l-purple-500',
@@ -145,23 +164,46 @@
                     <?php endforeach; ?>
                 </div>
 
-                <!-- Pagination Container -->
-                <div class="mt-12 flex justify-center items-center gap-2">
-                    <button class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 text-gray-400 cursor-not-allowed" disabled>
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-                        </svg>
-                    </button>
-                    <button class="w-10 h-10 flex items-center justify-center rounded-lg bg-purple-600 text-white font-bold shadow-md">1</button>
-                    <button class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium transition">2</button>
-                    <button class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium transition">3</button>
-                    <span class="text-gray-400 px-1">...</span>
-                    <button class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                        </svg>
-                    </button>
-                </div>
+                <!-- Pagination Dinamis -->
+                <?php if ($maxPages > 1): ?>
+                    <div class="mt-12 flex justify-center items-center gap-2">
+                        <?php if ($currentPage > 1): ?>
+                            <a href="<?= $buildPageUrl($currentPage - 1) ?>" class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 transition">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                                </svg>
+                            </a>
+                        <?php else: ?>
+                            <span class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                                </svg>
+                            </span>
+                        <?php endif; ?>
+
+                        <?php for ($p = 1; $p <= $maxPages; $p++): ?>
+                            <?php if ($p === $currentPage): ?>
+                                <span class="w-10 h-10 flex items-center justify-center rounded-lg bg-purple-600 text-white font-bold shadow-md"><?= $p ?></span>
+                            <?php else: ?>
+                                <a href="<?= $buildPageUrl($p) ?>" class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium transition"><?= $p ?></a>
+                            <?php endif; ?>
+                        <?php endfor; ?>
+
+                        <?php if ($currentPage < $maxPages): ?>
+                            <a href="<?= $buildPageUrl($currentPage + 1) ?>" class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 transition">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                                </svg>
+                            </a>
+                        <?php else: ?>
+                            <span class="w-10 h-10 flex items-center justify-center rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                                </svg>
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
             <?php endif; ?>
 
         </div>

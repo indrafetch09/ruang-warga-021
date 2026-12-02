@@ -6,122 +6,102 @@ use Http\Forms\LoginForm;
 
 class Authenticator
 {
-    /**
-     * Mencoba otentikasi user berdasarkan Username / Email & Password
-     */
+    public const ROLES_RW = ['admin', 'pengurus_rw'];
+    public const ROLES_RT = ['pengurus_rt'];
+
     public function attempt(string $identity, string $password): bool
     {
         $db = App::resolve(Database::class);
 
-        // Cari berdasarkan username di tabel users
         $user = $db->query(
             'SELECT * FROM `users` WHERE username = :identity LIMIT 1',
-            [
-                'identity' => $identity,
-            ]
+            ['identity' => $identity]
         )->find();
 
         if ($user) {
-            // Cek status aktif akun
-            if (isset($user['is_active']) && (int)$user['is_active'] === 0) {
+            if (isset($user['is_active']) && (int) $user['is_active'] === 0) {
+                LoginForm::recordFailedAttempt($identity);
                 return false;
             }
 
-            // Verifikasi password (BCRYPT)
             if (password_verify($password, $user['password'])) {
                 $this->login($user);
-                LoginForm::clearRateLimit();
+                LoginForm::clearRateLimit($identity);
                 return true;
             }
         }
 
-        // Catat percobaan gagal untuk throttling brute force
-        LoginForm::recordFailedAttempt();
+        // Username tidak ada: tetap jalankan password_verify supaya waktu respon sama
+        // (mencegah penebakan username lewat selisih waktu)
+        if (!$user) {
+            static $dummy = null;
+            $dummy ??= password_hash('dummy-password', PASSWORD_BCRYPT);
+            password_verify($password, $dummy);
+        }
+
+        LoginForm::recordFailedAttempt($identity);
 
         return false;
     }
 
-    /**
-     * Daftarkan user ke dalam sesi aktif
-     */
     public function login(array $user): void
     {
-        $_SESSION['user'] = [
-            'id'          => $user['id'] ?? null,
-            'username'    => $user['username'] ?? '',
-            'name'        => $user['name'] ?? $user['username'] ?? 'Pengurus RW',
-            'role'        => $user['role'] ?? 'admin',
-            'is_active'   => (int)($user['is_active'] ?? 1),
-            'logged_at'   => time(),
-        ];
-
-        // Mencegah Session Fixation
+        // Regenerate dulu, baru isi sesi (anti session fixation)
         if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
             session_regenerate_id(true);
         }
+
+        unset($_SESSION['_csrf_token']); // token CSRF baru setelah login
+
+        $_SESSION['user'] = [
+            'id'            => $user['id'] ?? null,
+            'username'      => $user['username'] ?? '',
+            'name'          => $user['name'] ?? $user['username'] ?? 'Pengurus RW',
+            'role'          => $user['role'] ?? 'pengurus_rt',
+            'rt_assigned'   => $user['rt_assigned'] ?? null,
+            'is_active'     => (int) ($user['is_active'] ?? 1),
+            'logged_at'     => time(),
+            'last_activity' => time(),
+        ];
     }
 
-    /**
-     * Hapus seluruh data sesi pengguna (Logout)
-     */
     public function logout(): void
     {
         Session::destroy();
     }
 
-    /**
-     * Cek apakah user sedang terautentikasi
-     */
     public static function check(): bool
     {
         return !empty($_SESSION['user']['id']) || !empty($_SESSION['user']['username']);
     }
 
-    /**
-     * Dapatkan payload data user yang sedang login
-     */
     public static function user(): ?array
     {
         return $_SESSION['user'] ?? null;
     }
 
-    /**
-     * Dapatkan ID user
-     */
     public static function id(): ?int
     {
-        return $_SESSION['user']['id'] ?? null;
+        return isset($_SESSION['user']['id']) ? (int) $_SESSION['user']['id'] : null;
     }
 
-    /**
-     * Dapatkan Role user ('admin', 'pengurus_rw', 'pengurus_rt')
-     */
     public static function role(): ?string
     {
         return $_SESSION['user']['role'] ?? null;
     }
 
-    /**
-     * Cek apakah user adalah Super Admin
-     */
     public static function isAdmin(): bool
     {
         return self::role() === 'admin';
     }
 
-    /**
-     * Cek apakah user adalah Super Admin atau Pengurus RW
-     */
     public static function isRw(): bool
     {
-        return in_array(self::role(), ['admin', 'pengurus_rw', 'rw']);
+        return in_array(self::role(), self::ROLES_RW, true);
     }
 
-    /**
-     * Cek apakah user adalah Pengurus RT
-     */
     public static function isRt(): bool
     {
-        return in_array(self::role(), ['pengurus_rt', 'rt']);
+        return in_array(self::role(), self::ROLES_RT, true);
     }
 }

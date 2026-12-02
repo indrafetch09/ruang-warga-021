@@ -32,6 +32,9 @@
             <!-- FILTER & SEARCH BAR -->
             <div class="bg-white rounded-lg shadow-sm border border-purple-100 p-5 md:p-6">
                 <form action="/pengumuman" method="GET" class="flex flex-col md:flex-row gap-4 items-center justify-between">
+                    <?php if (!empty($kategori)): ?>
+                        <input type="hidden" name="kategori" value="<?= htmlspecialchars($kategori) ?>">
+                    <?php endif; ?>
 
                     <!-- Search Input -->
                     <div class="w-full md:w-1/2 relative">

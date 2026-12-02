@@ -6,11 +6,21 @@ use Exception;
 
 class Container
 {
-    protected $bindings = [];
+    protected $bindings  = [];
+    protected $shared    = [];
+    protected $instances = [];
 
-    public function bind($key, $resolver)
+    public function bind($key, $resolver, bool $shared = false)
     {
         $this->bindings[$key] = $resolver;
+        $this->shared[$key]   = $shared;
+        unset($this->instances[$key]);
+    }
+
+    /** Dibuat sekali per request, dipakai ulang di semua App::resolve(). */
+    public function singleton($key, $resolver)
+    {
+        $this->bind($key, $resolver, true);
     }
 
     /**
@@ -22,8 +32,10 @@ class Container
             throw new Exception("No matching binding found for {$key}");
         }
 
-        $resolver = $this->bindings[$key];
+        if (!empty($this->shared[$key])) {
+            return $this->instances[$key] ??= call_user_func($this->bindings[$key]);
+        }
 
-        return call_user_func($resolver);
+        return call_user_func($this->bindings[$key]);
     }
 }

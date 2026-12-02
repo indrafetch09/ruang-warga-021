@@ -4,9 +4,6 @@ namespace Core;
 
 class Csrf
 {
-    /**
-     * Ambil atau buat CSRF token untuk sesi saat ini
-     */
     public static function token(): string
     {
         if (empty($_SESSION['_csrf_token'])) {
@@ -16,20 +13,18 @@ class Csrf
         return $_SESSION['_csrf_token'];
     }
 
-    /**
-     * Hasilkan tag input HTML hidden untuk form
-     */
     public static function field(): string
     {
-        return '<input type="hidden" name="_csrf_token" value="' . self::token() . '">';
+        return '<input type="hidden" name="_csrf_token" value="' . htmlspecialchars(self::token(), ENT_QUOTES) . '">';
     }
 
     /**
-     * Verifikasi CSRF token secara aman menggunakan hash_equals
+     * Menerima mixed: kalau penyerang mengirim _csrf_token[]=x, nilainya array
+     * dan versi ber-type ?string akan melempar TypeError (500) alih-alih menolak dengan wajar.
      */
-    public static function verify(?string $token): bool
+    public static function verify(mixed $token): bool
     {
-        if (empty($token) || empty($_SESSION['_csrf_token'])) {
+        if (!is_string($token) || $token === '' || empty($_SESSION['_csrf_token'])) {
             return false;
         }
 

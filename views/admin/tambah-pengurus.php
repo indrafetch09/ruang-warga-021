@@ -16,14 +16,10 @@
             Kembali ke Struktur Pengurus
         </a>
 
-        <!-- FLASH ERROR -->
-        <?php $flashError = \Core\Session::get('error'); ?>
-        <?php if (!empty($flashError)): ?>
-            <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-xl flex items-center gap-2 shadow-sm mb-6">
-                <svg class="w-5 h-5 text-red-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                <span><?= htmlspecialchars($flashError) ?></span>
-            </div>
-        <?php endif; ?>
+        <!-- ALERT FLASH (SUKSES & ERRORS) -->
+        <div class="mb-6">
+            <?php require base_path('views/partials/flash.php'); ?>
+        </div>
 
         <!-- Card Form -->
         <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
@@ -75,7 +71,7 @@
                     <!-- List Kartu Warga Terverifikasi -->
                     <div id="wargaListContainer" class="max-h-48 overflow-y-auto space-y-2 pr-1 custom-scrollbar border border-gray-200 rounded-xl p-2 bg-white">
                         <?php foreach ($wargaList as $w) : ?>
-                            <?php 
+                            <?php
                             $wId    = is_object($w) ? $w->id : $w['id'];
                             $wNama  = is_object($w) ? $w->nama : $w['nama'];
                             $wRt    = is_object($w) ? $w->rt : $w['rt'];
@@ -84,10 +80,11 @@
                             $rtFormatted = sprintf('%02d', (int)$wRt);
                             $searchQuery = strtolower(htmlspecialchars($wNama . ' rt ' . $rtFormatted . ' blok ' . $wBlok . ' ' . $wNomor));
                             ?>
-                            <div onclick="selectWarga('<?= $wId ?>', '<?= htmlspecialchars(addslashes($wNama)) ?>', '<?= $rtFormatted ?>', '<?= htmlspecialchars(addslashes($wBlok)) ?>', '<?= htmlspecialchars(addslashes($wNomor)) ?>', this)"
-                                 data-rt="<?= $rtFormatted ?>" 
-                                 data-search="<?= $searchQuery ?>"
-                                 class="warga-card p-3 rounded-xl border border-gray-100 hover:border-purple-300 hover:bg-purple-50/50 cursor-pointer transition flex items-center justify-between">
+                            <div data-id="<?= $wId ?>"
+                                data-nama="<?= htmlspecialchars($wNama) ?>"
+                                data-rt="<?= $rtFormatted ?>"
+                                data-search="<?= $searchQuery ?>"
+                                class="warga-card p-3 rounded-xl border border-gray-100 hover:border-purple-300 hover:bg-purple-50/50 cursor-pointer transition flex items-center justify-between">
                                 <div>
                                     <h4 class="text-xs font-bold text-gray-900"><?= htmlspecialchars($wNama) ?></h4>
                                     <p class="text-[11px] text-gray-500">RT <?= htmlspecialchars($rtFormatted) ?> • Blok <?= htmlspecialchars($wBlok) ?>/<?= htmlspecialchars($wNomor) ?></p>

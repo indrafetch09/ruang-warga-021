@@ -2,342 +2,272 @@
 
 namespace App\Controllers;
 
+use App\Models\Notulensi;
+use App\Models\User;
 use Core\App;
 use Core\Database;
+use Core\File;
 use Core\Session;
-use Core\Authenticator;
-use Core\Csrf;
-use App\Models\Notulensi;
+use Core\Validator;
 
 class NotulensiController
 {
-    /**
-     * 1. Menampilkan Daftar Arsip Rapat (Sisi Publik & Admin)
-     */
+    private const KATEGORI = ['rutin', 'khusus', 'laporan'];
+    private const DIR      = 'public/uploads/notulensi/';
+    private const DOKUMEN  = [
+        'ext'    => ['pdf', 'doc', 'docx'],
+        'mime'   => [
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/zip',            // finfo sering melaporkan .docx sebagai zip
+            'application/CDFV2',          // .doc lama
+            'application/x-ole-storage',
+        ],
+        'max'    => 5 * 1024 * 1024,
+        'prefix' => 'notulen_',
+    ];
+
+    private function db(): Database
+    {
+        return App::resolve(Database::class);
+    }
+
+    // ------------------------------------------------------------------
+    // Publik
+    // ------------------------------------------------------------------
     public function index()
     {
-        $db = App::resolve(Database::class);
+        $perPage  = 10;
+        $page     = max(1, (int) ($_GET['page'] ?? 1));
+        $search   = trim((string) ($_GET['q'] ?? $_GET['search'] ?? ''));
+        $kategori = in_array($_GET['kategori'] ?? '', self::KATEGORI, true) ? $_GET['kategori'] : '';
+        $tahun    = preg_match('/^\d{4}$/', (string) ($_GET['tahun'] ?? '')) ? $_GET['tahun'] : '';
 
-        $search   = $_GET['search'] ?? '';
-        $kategori = $_GET['kategori'] ?? '';
-        $tahun    = $_GET['tahun'] ?? '';
-
-        $query  = "SELECT * FROM " . (Notulensi::$table ?? 'notulensi') . " WHERE 1=1";
+        $where  = " WHERE 1=1";
         $params = [];
 
-        if (!empty($search)) {
-            $query .= " AND (judul LIKE :search OR hasil_pembahasan LIKE :search)";
-            $params['search'] = "%{$search}%";
+        if ($search !== '') {
+            $where .= " AND (judul LIKE :s1 OR hasil_pembahasan LIKE :s2)";
+            $params['s1'] = $params['s2'] = "%{$search}%";
         }
-
-        if (!empty($kategori)) {
-            $query .= " AND kategori = :kategori";
+        if ($kategori !== '') {
+            $where .= " AND kategori = :kategori";
             $params['kategori'] = $kategori;
         }
-
-        if (!empty($tahun)) {
-            $query .= " AND YEAR(tanggal) = :tahun";
-            $params['tahun'] = $tahun;
+        if ($tahun !== '') {
+            $where .= " AND YEAR(tanggal) = :tahun";
+            $params['tahun'] = (int) $tahun;
         }
 
-        $query .= " ORDER BY tanggal DESC";
+        $total      = (int) ($this->db()->query("SELECT COUNT(*) AS c FROM notulensi" . $where, $params)->find()['c'] ?? 0);
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page       = min($page, $totalPages);
 
-        $notulensiRaw  = $db->query($query, $params)->get();
-        $notulensiList = array_map(fn($row) => new Notulensi($row), $notulensiRaw);
+        $rows = $this->db()->query(
+            "SELECT * FROM notulensi" . $where . " ORDER BY tanggal DESC, id DESC LIMIT :lim OFFSET :off",
+            $params + ['lim' => $perPage, 'off' => ($page - 1) * $perPage]
+        )->get();
+
+        $tahunList = array_column(
+            $this->db()->query("SELECT DISTINCT YEAR(tanggal) AS y FROM notulensi ORDER BY y DESC")->get(),
+            'y'
+        );
 
         return view('user/notulensi.php', [
-            'notulensiList' => $notulensiList,
+            'notulensiList' => array_map(fn($r) => new Notulensi($r), $rows),
             'search'        => $search,
             'kategori'      => $kategori,
-            'tahun'         => $tahun
+            'tahun'         => $tahun,
+            'tahunList'     => $tahunList,
+            'page'          => $page,
+            'totalPages'    => $totalPages,
+            'total'         => $total,
         ]);
     }
 
-    /**
-     * 2. Menampilkan Detail Rapat (Sisi Publik & Admin)
-     */
     public function show()
     {
-        $id = $_GET['id'] ?? null;
-
-        if (!$id) {
-            abort(404);
-        }
-
-        $notulensi = Notulensi::find($id);
+        $id        = (int) ($_GET['id'] ?? 0);
+        $notulensi = $id ? Notulensi::find($id) : null;
 
         if (!$notulensi) {
             abort(404);
         }
 
-        return view('user/detail-notulensi.php', [
-            'notulensi' => $notulensi
-        ]);
+        return view('user/detail-notulensi.php', ['notulensi' => $notulensi]);
     }
 
-    /**
-     * 3. Menampilkan Form Tambah Notulensi (Khusus Admin)
-     */
+    // ------------------------------------------------------------------
+    // Admin (route dibatasi ['auth','rw'])
+    // ------------------------------------------------------------------
     public function create()
     {
-        $user = Authenticator::user() ?? Session::get('user');
-
-        return view('admin/tambah-notulensi.php', [
-            'user' => $user
-        ]);
+        return view('admin/tambah-notulensi.php', ['user' => User::current()]);
     }
 
-    /**
-     * 4. Memproses Simpan Data & Upload Lampiran
-     */
+    private function input(): array
+    {
+        $err = [];
+        $d   = [
+            'judul'            => trim((string) ($_POST['judul'] ?? '')),
+            'kategori'         => (string) ($_POST['kategori'] ?? ''),
+            'no_surat'         => trim((string) ($_POST['no_surat'] ?? '')) ?: null,
+            'tanggal'          => (string) ($_POST['tanggal'] ?? ''),
+            'waktu_mulai'      => trim((string) ($_POST['waktu_mulai'] ?? '')),
+            'waktu_selesai'    => trim((string) ($_POST['waktu_selesai'] ?? '')) ?: null,
+            'lokasi'           => trim((string) ($_POST['lokasi'] ?? '')),
+            'notulis'          => trim((string) ($_POST['notulis'] ?? '')),
+            'agenda'           => trim((string) ($_POST['agenda'] ?? '')),
+            'hasil_pembahasan' => trim((string) ($_POST['hasil_pembahasan'] ?? '')),
+            'keputusan_akhir'  => trim((string) ($_POST['keputusan_akhir'] ?? '')),
+        ];
+
+        if (!Validator::string($d['judul'], 3, 150))            { $err[] = 'Judul rapat harus 3-150 karakter.'; }
+        if (!in_array($d['kategori'], self::KATEGORI, true))    { $err[] = 'Kategori rapat tidak valid.'; }
+        if (!Validator::date($d['tanggal']))                    { $err[] = 'Tanggal rapat tidak valid.'; }
+        if (!Validator::time($d['waktu_mulai']))                { $err[] = 'Waktu mulai tidak valid (format JJ:MM).'; }
+        if ($d['waktu_selesai'] !== null && !Validator::time($d['waktu_selesai'])) { $err[] = 'Waktu selesai tidak valid.'; }
+        if (!Validator::string($d['lokasi'], 2, 100))           { $err[] = 'Lokasi wajib diisi (maks. 100 karakter).'; }
+        if (!Validator::string($d['notulis'], 2, 100))          { $err[] = 'Notulis wajib diisi (maks. 100 karakter).'; }
+        if ($d['no_surat'] !== null && mb_strlen($d['no_surat']) > 50) { $err[] = 'Nomor surat maksimal 50 karakter.'; }
+        foreach (['agenda' => 'Agenda', 'hasil_pembahasan' => 'Hasil pembahasan', 'keputusan_akhir' => 'Keputusan akhir'] as $k => $label) {
+            if ($d[$k] === '') { $err[] = "{$label} wajib diisi."; }
+        }
+
+        return [$d, $err];
+    }
+
     public function store()
     {
-        // 1. Verifikasi Token CSRF
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
+        [$d, $err] = $this->input();
+        $file      = null;
+
+        if (!$err) {
+            try {
+                $file = File::upload('lampiran', self::DIR, self::DOKUMEN);
+            } catch (\RuntimeException $e) {
+                $err[] = $e->getMessage();
+            }
+        }
+
+        if ($err) {
+            Session::flash('errors', $err);
             Session::flash('old', $_POST);
             return redirect('/admin/notulensi/create');
         }
 
-        $db = App::resolve(Database::class);
-
-        // 2. Proses Upload File Lampiran
-        $fileName = null;
-
-        if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = base_path('public/uploads/notulensi/');
-
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0777, true);
-            }
-
-            $fileExtension     = strtolower(pathinfo($_FILES['lampiran']['name'], PATHINFO_EXTENSION));
-            $allowedExtensions = ['pdf', 'doc', 'docx'];
-
-            if (in_array($fileExtension, $allowedExtensions)) {
-                $fileName   = uniqid('notulen_') . '.' . $fileExtension;
-                $targetFile = $uploadDir . $fileName;
-
-                if (!move_uploaded_file($_FILES['lampiran']['tmp_name'], $targetFile)) {
-                    $fileName = null;
-                }
-            } else {
-                Session::flash('error', 'Format file tidak diizinkan. Hanya dokumen PDF, DOC, atau DOCX.');
-                Session::flash('old', $_POST);
-                return redirect('/admin/notulensi/create');
-            }
-        }
-
-        // 3. Insert Data ke Database
-        $db->query(
-            "INSERT INTO " . (Notulensi::$table ?? 'notulensi') . " 
-            (judul, kategori, no_surat, tanggal, waktu_mulai, waktu_selesai, lokasi, notulis, agenda, hasil_pembahasan, keputusan_akhir, file_lampiran) 
-            VALUES 
-            (:judul, :kategori, :no_surat, :tanggal, :waktu_mulai, :waktu_selesai, :lokasi, :notulis, :agenda, :hasil_pembahasan, :keputusan_akhir, :file_lampiran)",
-            [
-                'judul'            => trim($_POST['judul'] ?? ''),
-                'kategori'         => trim($_POST['kategori'] ?? ''),
-                'no_surat'         => !empty($_POST['no_surat']) ? trim($_POST['no_surat']) : null,
-                'tanggal'          => $_POST['tanggal'] ?? date('Y-m-d'),
-                'waktu_mulai'      => $_POST['waktu_mulai'] ?? null,
-                'waktu_selesai'    => !empty($_POST['waktu_selesai']) ? $_POST['waktu_selesai'] : null,
-                'lokasi'           => trim($_POST['lokasi'] ?? ''),
-                'notulis'          => trim($_POST['notulis'] ?? ''),
-                'agenda'           => trim($_POST['agenda'] ?? ''),
-                'hasil_pembahasan' => trim($_POST['hasil_pembahasan'] ?? ''),
-                'keputusan_akhir'  => trim($_POST['keputusan_akhir'] ?? ''),
-                'file_lampiran'    => $fileName
-            ]
+        $d['file_lampiran'] = $file;
+        $this->db()->query(
+            "INSERT INTO notulensi
+                (judul, kategori, no_surat, tanggal, waktu_mulai, waktu_selesai, lokasi, notulis, agenda, hasil_pembahasan, keputusan_akhir, file_lampiran)
+             VALUES
+                (:judul, :kategori, :no_surat, :tanggal, :waktu_mulai, :waktu_selesai, :lokasi, :notulis, :agenda, :hasil_pembahasan, :keputusan_akhir, :file_lampiran)",
+            $d
         );
 
         Session::flash('sukses', 'Notulensi berhasil disimpan dan dipublikasikan.');
 
-        return redirect('/notulensi');
+        return redirect('/admin/notulensi');
     }
 
-    /**
-     * 5. Menampilkan Form Edit Notulensi (Khusus Admin)
-     */
     public function edit()
     {
-        $id = $_GET['id'] ?? null;
-
-        if (!$id) {
-            abort(404);
-        }
-
-        $notulensi = Notulensi::find($id);
+        $id        = (int) ($_GET['id'] ?? 0);
+        $notulensi = $id ? Notulensi::find($id) : null;
 
         if (!$notulensi) {
             abort(404);
         }
 
-        $user = Authenticator::user() ?? Session::get('user');
-
-        return view('admin/edit-notulensi.php', [
-            'notulensi' => $notulensi,
-            'user'      => $user
-        ]);
+        return view('admin/edit-notulensi.php', ['notulensi' => $notulensi, 'user' => User::current()]);
     }
 
-    /**
-     * 6. Memproses Update Data & Ganti Lampiran Notulensi
-     */
     public function update()
     {
-        // 1. Verifikasi Token CSRF
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/notulensi');
-        }
+        $id   = (int) ($_POST['id'] ?? 0);
+        $lama = $id ? Notulensi::find($id) : null;
 
-        $id = $_POST['id'] ?? null;
-        if (!$id) {
+        if (!$lama) {
             abort(404);
         }
 
-        $notulensiLama = Notulensi::find($id);
-        if (!$notulensiLama) {
-            abort(404);
-        }
+        [$d, $err] = $this->input();
+        $baru      = null;
 
-        $db = App::resolve(Database::class);
-
-        // Ambil nama file lama sebagai default
-        $fileName = $notulensiLama->file_lampiran ?? $notulensiLama['file_lampiran'] ?? null;
-
-        // 2. Jika ada file lampiran baru diunggah
-        if (isset($_FILES['lampiran']) && $_FILES['lampiran']['error'] === UPLOAD_ERR_OK) {
-            $uploadDir = base_path('public/uploads/notulensi/');
-
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0777, true);
-            }
-
-            $fileExtension     = strtolower(pathinfo($_FILES['lampiran']['name'], PATHINFO_EXTENSION));
-            $allowedExtensions = ['pdf', 'doc', 'docx'];
-
-            if (in_array($fileExtension, $allowedExtensions)) {
-                $newFileName = uniqid('notulen_') . '.' . $fileExtension;
-                $targetFile  = $uploadDir . $newFileName;
-
-                if (move_uploaded_file($_FILES['lampiran']['tmp_name'], $targetFile)) {
-                    // Hapus file dokumen lama dari server jika ada
-                    if (!empty($fileName) && file_exists($uploadDir . $fileName)) {
-                        unlink($uploadDir . $fileName);
-                    }
-                    $fileName = $newFileName;
-                }
-            } else {
-                Session::flash('error', 'Format file tidak diizinkan. Hanya dokumen PDF, DOC, atau DOCX.');
-                return redirect('/admin/notulensi/edit?id=' . $id);
+        if (!$err) {
+            try {
+                $baru = File::upload('lampiran', self::DIR, self::DOKUMEN);
+            } catch (\RuntimeException $e) {
+                $err[] = $e->getMessage();
             }
         }
 
-        // 3. Update Database
-        $db->query(
-            "UPDATE " . (Notulensi::$table ?? 'notulensi') . " SET 
-                judul = :judul, 
-                kategori = :kategori, 
-                no_surat = :no_surat, 
-                tanggal = :tanggal, 
-                waktu_mulai = :waktu_mulai, 
-                waktu_selesai = :waktu_selesai, 
-                lokasi = :lokasi, 
-                notulis = :notulis, 
-                agenda = :agenda, 
-                hasil_pembahasan = :hasil_pembahasan, 
-                keputusan_akhir = :keputusan_akhir, 
-                file_lampiran = :file_lampiran 
-            WHERE id = :id",
-            [
-                'id'               => $id,
-                'judul'            => trim($_POST['judul'] ?? ''),
-                'kategori'         => trim($_POST['kategori'] ?? ''),
-                'no_surat'         => !empty($_POST['no_surat']) ? trim($_POST['no_surat']) : null,
-                'tanggal'          => $_POST['tanggal'] ?? date('Y-m-d'),
-                'waktu_mulai'      => $_POST['waktu_mulai'] ?? null,
-                'waktu_selesai'    => !empty($_POST['waktu_selesai']) ? $_POST['waktu_selesai'] : null,
-                'lokasi'           => trim($_POST['lokasi'] ?? ''),
-                'notulis'          => trim($_POST['notulis'] ?? ''),
-                'agenda'           => trim($_POST['agenda'] ?? ''),
-                'hasil_pembahasan' => trim($_POST['hasil_pembahasan'] ?? ''),
-                'keputusan_akhir'  => trim($_POST['keputusan_akhir'] ?? ''),
-                'file_lampiran'    => $fileName
-            ]
+        if ($err) {
+            Session::flash('errors', $err);
+            return redirect('/admin/notulensi/edit?id=' . $id);
+        }
+
+        $d['file_lampiran'] = $baru ?: $lama->file_lampiran;
+        $d['id']            = $id;
+
+        $this->db()->query(
+            "UPDATE notulensi SET
+                judul = :judul, kategori = :kategori, no_surat = :no_surat, tanggal = :tanggal,
+                waktu_mulai = :waktu_mulai, waktu_selesai = :waktu_selesai, lokasi = :lokasi, notulis = :notulis,
+                agenda = :agenda, hasil_pembahasan = :hasil_pembahasan, keputusan_akhir = :keputusan_akhir,
+                file_lampiran = :file_lampiran
+             WHERE id = :id",
+            $d
         );
+
+        if ($baru) {
+            File::delete(self::DIR, $lama->file_lampiran);
+        }
 
         Session::flash('sukses', 'Notulensi rapat berhasil diperbarui!');
 
-        return redirect('/notulensi');
+        return redirect('/admin/notulensi');
     }
 
-    /**
-     * 7. Memproses Hapus Data Notulensi beserta Dokumen Lampirannya
-     */
     public function destroy()
     {
-        // 1. Verifikasi CSRF Token
-        if (!Csrf::verify($_POST['_csrf_token'] ?? null)) {
-            Session::flash('error', 'Sesi keamanan telah kadaluarsa. Silakan coba lagi.');
-            return redirect('/notulensi');
+        $id        = (int) ($_POST['id'] ?? 0);
+        $notulensi = $id ? Notulensi::find($id) : null;
+
+        if ($notulensi) {
+            $this->db()->query("DELETE FROM notulensi WHERE id = :id", ['id' => $id]);
+            File::delete(self::DIR, $notulensi->file_lampiran);
+            Session::flash('sukses', 'Notulensi rapat berhasil dihapus.');
         }
 
-        $id = $_POST['id'] ?? null;
-
-        if ($id) {
-            $notulensi = Notulensi::find($id);
-
-            if ($notulensi) {
-                $fileName = $notulensi->file_lampiran ?? $notulensi['file_lampiran'] ?? null;
-
-                // Hapus file fisik dari disk
-                if (!empty($fileName)) {
-                    $uploadDir = base_path('public/uploads/notulensi/');
-                    if (file_exists($uploadDir . $fileName)) {
-                        unlink($uploadDir . $fileName);
-                    }
-                }
-
-                // Hapus data dari DB
-                $db = App::resolve(Database::class);
-                $db->query("DELETE FROM " . (Notulensi::$table ?? 'notulensi') . " WHERE id = :id", ['id' => $id]);
-
-                Session::flash('sukses', 'Notulensi rapat berhasil dihapus.');
-            }
-        }
-
-        return redirect('/notulensi');
+        return redirect('/admin/notulensi');
     }
 
+    /** Daftar kelola (login: RW & RT boleh melihat) */
     public function adminIndex()
     {
-        $db = App::resolve(Database::class);
+        $search   = trim((string) ($_GET['search'] ?? ''));
+        $kategori = in_array($_GET['kategori'] ?? '', self::KATEGORI, true) ? $_GET['kategori'] : '';
 
-        $search   = $_GET['search'] ?? '';
-        $kategori = $_GET['kategori'] ?? '';
-
-        $query  = "SELECT * FROM " . (Notulensi::$table ?? 'notulensi') . " WHERE 1=1";
+        $sql    = "SELECT * FROM notulensi WHERE 1=1";
         $params = [];
 
-        if (!empty($search)) {
-            $query .= " AND (judul LIKE :search OR hasil_pembahasan LIKE :search OR no_surat LIKE :search)";
-            $params['search'] = "%{$search}%";
+        if ($search !== '') {
+            $sql .= " AND (judul LIKE :s1 OR hasil_pembahasan LIKE :s2 OR no_surat LIKE :s3)";
+            $params['s1'] = $params['s2'] = $params['s3'] = "%{$search}%";
         }
-
-        if (!empty($kategori)) {
-            $query .= " AND kategori = :kategori";
+        if ($kategori !== '') {
+            $sql .= " AND kategori = :kategori";
             $params['kategori'] = $kategori;
         }
 
-        $query .= " ORDER BY tanggal DESC";
-
-        $notulensiList = $db->query($query, $params)->get();
+        $sql .= " ORDER BY tanggal DESC, id DESC";
 
         return view('admin/notulensi.php', [
-            'notulensiList' => $notulensiList,
+            'notulensiList' => $this->db()->query($sql, $params)->get(),
             'search'        => $search,
-            'kategori'      => $kategori
+            'kategori'      => $kategori,
         ]);
     }
 }

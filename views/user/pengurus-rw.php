@@ -57,13 +57,13 @@
         return "https://ui-avatars.com/api/?name={$nameEnc}&background={$bg}&color={$color}&size=150&bold=true";
     };
 
-    // LOGIKA SINKRONISASI DATABASE DENGAN SLOT STATIS
+    // LOGIKA SINKRONISASI DATABASE DENGAN SLOT
     $mapJabatan = [];
     $allPengurus = $pengurusList ?? [];
 
     foreach ($allPengurus as $p) {
-        $jab = is_object($p) ? $p->jabatan : ($p['jabatan'] ?? '');
-        if ($jab) {
+        $jab = trim((string)(is_object($p) ? $p->jabatan : ($p['jabatan'] ?? '')));
+        if ($jab !== '') {
             $mapJabatan[$jab][] = $p;
         }
     }
@@ -71,18 +71,21 @@
     $getSlotInfo = function ($jabatanKey) use ($mapJabatan) {
         if (!empty($mapJabatan[$jabatanKey])) {
             $items = $mapJabatan[$jabatanKey];
-            $names = array_map(fn($item) => is_object($item) ? $item->nama : $item['nama'], $items);
+            $names = array_filter(array_map(
+                fn($item) => trim((string)(is_object($item) ? $item->nama : ($item['nama'] ?? ''))),
+                $items
+            ));
             $periode = is_object($items[0]) ? ($items[0]->periode ?? '2025 - 2028') : ($items[0]['periode'] ?? '2025 - 2028');
             return [
-                'assigned' => true,
-                'nama' => implode(', ', $names),
-                'periode' => $periode,
+                'assigned' => !empty($names),
+                'nama'     => !empty($names) ? implode(', ', $names) : 'Belum Ditugaskan',
+                'periode'  => $periode ?: '2025 - 2028',
             ];
         }
         return [
             'assigned' => false,
-            'nama' => 'Belum Ditugaskan',
-            'periode' => 'Periode 2025 - 2028',
+            'nama'     => 'Belum Ditugaskan',
+            'periode'  => 'Periode 2025 - 2028',
         ];
     };
     ?>
@@ -128,27 +131,8 @@
                 </div>
             </div>
 
-            <?php
-            $ketua = $ketuaRw ?? null;
-            $sekretaris = $sekretarisRw ?? null;
-            $bendahara = $bendaharaRw ?? null;
-            $seksi = $seksiList ?? [];
-            $dataRtList = $listRt ?? [];
-
-            $ketuaFoto = $ketua['foto'] ?? 'https://ui-avatars.com/api/?name=Ketua+RW&background=7c3aed&color=fff&size=150';
-            $ketuaJabatan = $ketua['jabatan'] ?? 'Ketua RW 021';
-            $ketuaNama = $ketua['nama'] ?? 'Belum Diinputkan';
-            $ketuaPeriode = $ketua['periode'] ?? 'Masa Bakti 2024 - 2027';
-            $ketuaInfo = $getSlotInfo('Ketua RW') ;
-
-            $sekretarisFoto = $sekretaris['foto'] ?? 'https://ui-avatars.com/api/?name=Sekretaris&background=10b981&color=fff&size=150';
-            $sekretarisNama = $sekretaris['nama'] ?? 'Belum Diinputkan';
-
-            $bendaharaFoto = $bendahara['foto'] ?? 'https://ui-avatars.com/api/?name=Bendahara&background=10b981&color=fff&size=150';
-            $bendaharaNama = $bendahara['nama'] ?? 'Belum Diinputkan';
-            ?>
-
-            <!-- LEVEL 1: KETUA RW -->
+            <!-- LEVEL 2: KETUA RW 021 -->
+            <?php $ketuaInfo = $getSlotInfo('Ketua RW 021'); ?>
             <div class="flex justify-center mb-6 md:mb-12">
                 <div class="relative w-full max-w-sm hierarchy-line-bottom">
                     <div class="bg-white rounded-lg shadow-xl border-2 border-purple-300 p-8 flex flex-col items-center text-center transform hover:-translate-y-1 transition-all">
@@ -190,11 +174,11 @@
             <!-- LEVEL 4: SEKSI - SEKSI -->
             <?php
             $seksiListDef = [
-                'Pembangunan & Infrastruktur',
-                'Keamanan & Ketertiban',
-                'Pemberdayaan Masyarakat',
-                'Kepemudaan, Olah Raga & Seni',
-                'Humas',
+                ['jabatan' => 'Pembangunan & Infrastruktur', 'bg' => '7c3aed', 'badge' => 'text-purple-600 border-purple-100'],
+                ['jabatan' => 'Keamanan & Ketertiban',       'bg' => 'd97706', 'badge' => 'text-amber-600 border-amber-100'],
+                ['jabatan' => 'Pemberdayaan Masyarakat',     'bg' => '0284c7', 'badge' => 'text-sky-600 border-sky-100'],
+                ['jabatan' => 'Kepemudaan, Olah Raga & Seni','bg' => 'e11d48', 'badge' => 'text-rose-600 border-rose-100'],
+                ['jabatan' => 'Humas',                       'bg' => '059669', 'badge' => 'text-emerald-600 border-emerald-100'],
             ];
             ?>
             <div class="space-y-6">
@@ -206,20 +190,15 @@
                     <div class="h-px bg-purple-200 flex-1"></div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    <?php foreach ($seksi as $s): ?>
-                        <?php
-                        $badgeColor = match ($s['color'] ?? 'purple') {
-                            'amber' => 'text-amber-600 border-amber-50',
-                            'sky'   => 'text-sky-600 border-sky-50',
-                            'rose'  => 'text-rose-600 border-rose-50',
-                            default => 'text-purple-600 border-purple-50',
-                        };
-                        ?>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <?php foreach ($seksiListDef as $sDef): ?>
+                        <?php $sInfo = $getSlotInfo($sDef['jabatan']); ?>
                         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex flex-col items-center text-center hover:shadow-md transition-shadow">
-                            <img src="<?= htmlspecialchars($s['foto']) ?>" alt="Seksi" class="w-16 h-16 rounded-full mb-3 object-cover border-2 <?= $badgeColor ?>" />
-                            <span class="text-[10px] font-bold <?= explode(' ', $badgeColor)[0] ?> mb-1 uppercase"><?= htmlspecialchars($s['seksi']) ?></span>
-                            <h4 class="text-base font-bold text-gray-900"><?= htmlspecialchars($s['nama']) ?></h4>
+                            <img src="<?= $getAvatar($sInfo['nama'], $sInfo['assigned'] ? $sDef['bg'] : 'cbd5e1') ?>" alt="<?= htmlspecialchars($sDef['jabatan']) ?>" class="w-16 h-16 rounded-full mb-3 object-cover border-2 <?= explode(' ', $sDef['badge'])[1] ?>" />
+                            <span class="text-[10px] font-bold <?= explode(' ', $sDef['badge'])[0] ?> mb-1 uppercase"><?= htmlspecialchars($sDef['jabatan']) ?></span>
+                            <h4 class="text-sm font-bold <?= $sInfo['assigned'] ? 'text-gray-900' : 'text-gray-400 italic' ?>">
+                                <?= htmlspecialchars($sInfo['nama']) ?>
+                            </h4>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -288,5 +267,4 @@
     <!-- FOOTER -->
     <?php require base_path('views/partials/footer.php'); ?>
 </body>
-
 </html>

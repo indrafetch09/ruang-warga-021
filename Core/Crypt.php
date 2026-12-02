@@ -4,74 +4,90 @@ namespace Core;
 
 use Exception;
 
+/**
+ * Format baru  : "v2:" + base64(iv12 | tag16 | ciphertext)  (AES-256-GCM, terautentikasi)
+ * Format lama  : base64(iv16 | ciphertext)                    (AES-256-CBC) -> hanya bisa DIBACA
+ * APP_KEY wajib diisi di .env (minimal 32 karakter acak). Tidak ada kunci default lagi.
+ */
 class Crypt
 {
-    // Ganti dengan key rahasia lu, minimal 32 karakter (256 bit).
-    // Idealnya ambil dari file konfigurasi atau .env
-    private const DEFAULT_KEY = 'SistemInformasiRW21-RahasiaSuper';
-    private const CIPHER_ALGO = 'AES-256-CBC';
+    private const LEGACY_DEFAULT_KEY = 'SistemInformasiRW21-RahasiaSuper'; // hanya untuk membaca data lama
+    private const PREFIX = 'v2:';
 
-    /**
-     * Mengenkripsi data (teks biasa) menjadi string acak (ciphertext).
-     * Cocok untuk mengamankan NIK atau Nomor HP di Database.
-     *
-     * @param string $data Data yang mau dienkripsi
-     * @param string|null $key Kunci opsional (jika null, pakai default)
-     * @return string Data terenkripsi dalam format Base64
-     * @throws Exception
-     */
+    private static function appKey(?string $key = null): string
+    {
+        $k = $key ?? env('APP_KEY');
+        if (!is_string($k) || strlen($k) < 16) {
+            throw new Exception('APP_KEY belum diset (atau terlalu pendek) di file .env');
+        }
+        return $k;
+    }
+
     public static function encrypt(string $data, ?string $key = null): string
     {
-        $key = $key ?? env('APP_KEY', self::DEFAULT_KEY);
+        $k   = hash('sha256', self::appKey($key), true);
+        $iv  = random_bytes(12);
+        $tag = '';
 
-        // 1. Generate IV (Initialization Vector) acak biar hasil enkripsi selalu unik
-        $ivLength = openssl_cipher_iv_length(self::CIPHER_ALGO);
-        $iv = openssl_random_pseudo_bytes($ivLength);
-
-        // 2. Proses Enkripsi
-        $encrypted = openssl_encrypt($data, self::CIPHER_ALGO, $key, 0, $iv);
-
-        if ($encrypted === false) {
+        $ct = openssl_encrypt($data, 'aes-256-gcm', $k, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        if ($ct === false) {
             throw new Exception('Gagal melakukan enkripsi data.');
         }
 
-        // 3. Gabungkan IV dan Encrypted Data, lalu jadikan Base64 agar aman masuk DB
-        $payload = base64_encode($iv . $encrypted);
-
-        return $payload;
+        return self::PREFIX . base64_encode($iv . $tag . $ct);
     }
 
-    /**
-     * Mendekripsi string acak kembali menjadi data teks asli.
-     *
-     * @param string $payload Data Base64 yang sudah dienkripsi
-     * @param string|null $key Kunci opsional
-     * @return string|false Teks asli, atau false jika gagal dekripsi
-     */
+    /** @return string|false */
     public static function decrypt(string $payload, ?string $key = null)
     {
-        $key = $key ?? env('APP_KEY', self::DEFAULT_KEY);
-
-        // 1. Decode dari Base64
-        $rawPayload = base64_decode($payload);
-
-        if ($rawPayload === false) {
-            return false; // Payload tidak valid
+        if ($payload === '') {
+            return false;
         }
 
-        $ivLength = openssl_cipher_iv_length(self::CIPHER_ALGO);
-
-        // 2. Ekstrak IV dan Data Terenkripsi
-        $iv = substr($rawPayload, 0, $ivLength);
-        $encrypted = substr($rawPayload, $ivLength);
-
-        if (strlen($iv) !== $ivLength) {
-            return false; // IV tidak sesuai (data mungkin corrupt/diubah)
+        if (str_starts_with($payload, self::PREFIX)) {
+            $raw = base64_decode(substr($payload, strlen(self::PREFIX)), true);
+            if ($raw === false || strlen($raw) < 29) {
+                return false;
+            }
+            $k = hash('sha256', self::appKey($key), true);
+            return openssl_decrypt(substr($raw, 28), 'aes-256-gcm', $k, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
         }
 
-        // 3. Proses Dekripsi
-        $decrypted = openssl_decrypt($encrypted, self::CIPHER_ALGO, $key, 0, $iv);
+        return self::decryptLegacy($payload, $key);
+    }
 
-        return $decrypted;
+    private static function decryptLegacy(string $payload, ?string $key)
+    {
+        $raw = base64_decode($payload, true);
+        if ($raw === false) {
+            return false;
+        }
+
+        $ivLen = openssl_cipher_iv_length('AES-256-CBC');
+        $iv    = substr($raw, 0, $ivLen);
+        $enc   = substr($raw, $ivLen);
+
+        if (strlen($iv) !== $ivLen || $enc === '') {
+            return false;
+        }
+
+        $candidates = array_filter([$key ?? env('APP_KEY'), self::LEGACY_DEFAULT_KEY]);
+
+        foreach ($candidates as $k) {
+            $plain = openssl_decrypt($enc, 'AES-256-CBC', $k, 0, $iv);
+            // data kita hanya teks ASCII (NIK); tolak hasil sampah
+            if ($plain !== false && preg_match('/^[\x20-\x7E]+$/', $plain)) {
+                return $plain;
+            }
+        }
+
+        return false;
+    }
+
+    /** Hash deterministik (blind index) untuk pencarian & deteksi duplikat NIK. */
+    public static function hash(string $value): string
+    {
+        $normalized = preg_replace('/\D/', '', $value);
+        return hash_hmac('sha256', $normalized, self::appKey());
     }
 }

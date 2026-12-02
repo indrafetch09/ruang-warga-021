@@ -2,18 +2,15 @@
 
 namespace App\Models;
 
-use Core\Model;
 use Core\App;
 use Core\Database;
+use Core\Model;
 
 class Pengumuman extends Model
 {
     public static $table = 'pengumuman';
 
-    /**
-     * Kategori pengumuman yang valid.
-     * Key harus sama dengan nilai enum kolom `kategori` di database.
-     */
+    /** Key harus sama dengan ENUM kolom `kategori` (lihat database/migrations.sql: tambah 'umum'). */
     public const KATEGORI = [
         'urgent'   => 'Penting / Urgent',
         'kegiatan' => 'Kegiatan',
@@ -30,13 +27,17 @@ class Pengumuman extends Model
         return self::KATEGORI[$kategori] ?? ucfirst($kategori ?: self::KATEGORI_DEFAULT);
     }
 
-    // Scope: Ambil hanya pengumuman yang aktif/di-publish untuk Beranda Warga
-    public static function getPublished()
+    public static function getPublished(?int $limit = null)
     {
-        $db = App::resolve(Database::class);
-        // is_published di MySQL biasanya berupa tipe tinyint (1 = true, 0 = false)
-        $results = $db->query("SELECT * FROM " . static::$table . " WHERE is_published = 1 ORDER BY tanggal_publikasi DESC")->get();
+        $db  = App::resolve(Database::class);
+        $sql = "SELECT * FROM " . static::$table . " WHERE is_published = 1 ORDER BY tanggal_publikasi DESC, id DESC";
 
-        return array_map(fn($row) => new static($row), $results);
+        if ($limit !== null) {
+            $rows = $db->query($sql . " LIMIT :limit", ['limit' => $limit])->get();
+        } else {
+            $rows = $db->query($sql)->get();
+        }
+
+        return array_map(fn($row) => new static($row), $rows);
     }
 }

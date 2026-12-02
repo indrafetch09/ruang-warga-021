@@ -7,27 +7,31 @@ function dd($value)
     echo "<pre>";
     var_dump($value);
     echo "</pre>";
-
     die();
 }
 
 function urlIs($value)
 {
-    return $_SERVER['REQUEST_URI'] === $value;
+    return (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/') === $value;
 }
 
 function abort($code = 404)
 {
     http_response_code($code);
 
-    require base_path("views/{$code}.php");
+    $view = base_path("views/{$code}.php");
+    if (file_exists($view)) {
+        require $view;
+    } else {
+        echo "<h1>Error {$code}</h1>";
+    }
 
     die();
 }
 
 function authorize($condition, $status = Response::FORBIDDEN)
 {
-    if (! $condition) {
+    if (!$condition) {
         abort($status);
     }
 
@@ -60,35 +64,27 @@ function view($path, $attributes = [])
 
 function redirect($path)
 {
-    header("location: {$path}");
+    header("Location: {$path}");
     exit();
 }
 
 function old($key, $default = '')
 {
-    return Core\Session::get('old')[$key] ?? $default;
+    $old = \Core\Session::get('old');
+
+    return is_array($old) ? ($old[$key] ?? $default) : $default;
 }
 
-function csrf_token()
-{
-    if (! \Core\Session::has('csrf_token')) {
-        \Core\Session::put('csrf_token', bin2hex(random_bytes(32)));
-    }
-    return \Core\Session::get('csrf_token');
-}
-
+/** Alias ke Csrf::field() supaya hanya ada SATU nama field (_csrf_token). */
 function csrf_field()
 {
-    $token = csrf_token();
-    return "<input type='hidden' name='_token' value='{$token}'>";
+    return \Core\Csrf::field();
 }
 
 function env($key, $default = null)
 {
     $value = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
 
-    // String kosong diperlakukan seperti env tidak diset, agar default dipakai.
-    // Ini mencegah koneksi PDO dengan user/password kosong ("Access denied for user ''").
     if ($value === false || $value === null || $value === '') {
         return $default;
     }
@@ -109,4 +105,82 @@ function env($key, $default = null)
     }
 
     return $value;
+}
+
+// ----------------------------------------------------------------------
+// Helper tampilan & keamanan
+// ----------------------------------------------------------------------
+
+/** Escape HTML (aman juga untuk atribut). */
+function e($value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** Ambil nilai dari array ATAU object/Model dengan satu gaya. */
+function val($item, string $key, $default = '')
+{
+    if (is_array($item) || $item instanceof \ArrayAccess) {
+        return $item[$key] ?? $default;
+    }
+    if (is_object($item)) {
+        return $item->$key ?? $default;
+    }
+
+    return $default;
+}
+
+function tanggal_indo($date, bool $withDay = false): string
+{
+    $ts = $date ? strtotime((string) $date) : false;
+    if (!$ts) {
+        return '-';
+    }
+
+    $bulan = [1 => 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    $hari  = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    $s = date('j', $ts) . ' ' . $bulan[(int) date('n', $ts)] . ' ' . date('Y', $ts);
+
+    return $withDay ? $hari[(int) date('w', $ts)] . ', ' . $s : $s;
+}
+
+/** Hanya http/https yang lolos. Selain itu dikembalikan string kosong. */
+function safe_url($url): string
+{
+    $url = trim((string) $url);
+    if ($url === '') {
+        return '';
+    }
+    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+    return in_array($scheme, ['http', 'https'], true) ? $url : '';
+}
+
+/** URL "kembali" yang aman: hanya path internal dari Referer, selain itu fallback. */
+function safe_back(string $fallback = '/'): string
+{
+    $ref  = $_SERVER['HTTP_REFERER'] ?? '';
+    $host = parse_url($ref, PHP_URL_HOST);
+    $mine = parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+
+    if ($host && $mine && strcasecmp($host, $mine) === 0) {
+        $path  = parse_url($ref, PHP_URL_PATH) ?: '/';
+        $query = parse_url($ref, PHP_URL_QUERY);
+
+        return $path . ($query ? '?' . $query : '');
+    }
+
+    return $fallback;
+}
+
+/** 3174123456781234 -> 3174••••••••1234 */
+function mask_nik($nik): string
+{
+    $nik = (string) $nik;
+    if (strlen($nik) < 9) {
+        return $nik === '' ? '-' : str_repeat('•', strlen($nik));
+    }
+
+    return substr($nik, 0, 4) . str_repeat('•', strlen($nik) - 8) . substr($nik, -4);
 }

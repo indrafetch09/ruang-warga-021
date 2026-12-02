@@ -9,23 +9,17 @@
 <body class="bg-gray-50 min-h-screen py-10">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- Tombol Kembali -->
-        <a href="/pengurus-rw" class="inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-purple-600 transition mb-6 group">
+        <a href="/admin/pengurus" class="inline-flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-purple-600 transition mb-6 group">
             <svg class="w-4 h-4 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
             </svg>
             Kembali ke Struktur Pengurus
         </a>
 
-        <!-- ALERT ERROR -->
-        <?php $flashError = \Core\Session::get('error'); ?>
-        <?php if (!empty($flashError)): ?>
-            <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-xl flex items-center gap-2 shadow-sm mb-4">
-                <svg class="w-5 h-5 text-red-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <?= htmlspecialchars($flashError) ?>
-            </div>
-        <?php endif; ?>
+        <!-- ALERT FLASH -->
+        <div class="mb-6">
+            <?php require base_path('views/partials/flash.php'); ?>
+        </div>
 
         <?php
         $pId      = is_object($pengurus) ? $pengurus->id : ($pengurus['id'] ?? '');
@@ -117,6 +111,9 @@
     </div>
 
     <!-- JAVASCRIPT UNTUK DYNAMIC DEPENDENT DROPDOWN -->
+    <script>
+        window.currentJabatan = <?= json_encode($pJabatan) ?>;
+    </script>
     <script src="/script.js"></script>
 </body>
 

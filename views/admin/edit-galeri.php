@@ -34,10 +34,9 @@
             </div>
 
             <!-- ALERT ERROR / FLASH SESSION -->
-            <?php
-            $flashError = \Core\Session::get('error');
-            ?>
-
+            <div class="max-w-4xl mx-auto">
+                <?php require base_path('views/partials/flash.php'); ?>
+            </div>
             <?php if (!empty($flashError)): ?>
                 <div class="p-4 bg-red-50 border border-red-200 text-red-700 text-sm font-bold rounded-xl flex items-center gap-2 shadow-sm max-w-4xl mx-auto mb-4">
                     <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

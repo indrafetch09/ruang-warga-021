@@ -35,11 +35,10 @@
             </div>
 
             <!-- FLASH MESSAGE NOTIFICATION -->
-            <?php
-            $sukses = \Core\Session::get('sukses');
-            $flashError = \Core\Session::get('error');
-            $old = \Core\Session::get('old') ?? [];
-            ?>
+            <?php $old = \Core\Session::get('old') ?? []; ?>
+            <div class="max-w-4xl">
+                <?php require base_path('views/partials/flash.php'); ?>
+            </div>
 
             <?php if (!empty($sukses)): ?>
                 <div class="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold rounded-xl flex items-center gap-2 shadow-sm max-w-4xl">

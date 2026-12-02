@@ -15,130 +15,148 @@ use App\Controllers\WargaController;
 
 $router = new \Core\Router();
 
-// ==========================================
-// 1. ROUTES PUBLIK (Bisa diakses semua warga)
-// ==========================================
+// Kelompok middleware. CSRF untuk semua POST sudah otomatis di Router.
+$auth  = ['auth'];
+$rw    = ['auth', 'rw'];
+$admin = ['auth', 'admin'];
 
-// Halaman Utama & Profil
+// ==========================================
+// 1. PUBLIK
+// ==========================================
 $router->get('/', [HomeController::class, 'index']);
 $router->get('/tentang-kami', [HomeController::class, 'about']);
 $router->get('/pengurus-rw', [HomeController::class, 'pengurus']);
-// Layanan Warga (Balai RW 021 & TPS)
-$router->get('/layanan', function () {
-    return view('user/layanan.php');
-});
-$router->get('/tps', function () {
-    return view('user/tps.php');
-});
 
-// Kegiatan Rutin Publik (Panduan Warga)
-$router->get('/kegiatan', [KegiatanController::class, 'index']);
+$router->get('/layanan', fn() => view('user/layanan.php'));
+$router->get('/tps', fn() => view('user/tps.php'));
+$router->get('/tpst', fn() => redirect('/tps'));          // alias lama
 
-// Notulensi & Statistik Warga
+// views/user/kegiatan.php tidak ada; jadwal kegiatan tampil di halaman Tentang Kami
+$router->get('/kegiatan', fn() => redirect('/tentang-kami#jadwal'));
+
 $router->get('/notulensi', [NotulensiController::class, 'index']);
 $router->get('/notulensi/detail', [NotulensiController::class, 'show']);
+$router->get('/notulensi/show', fn() => redirect('/notulensi/detail' . (isset($_GET['id']) ? '?id=' . (int) $_GET['id'] : '')));
 $router->get('/statistik', [StatistikController::class, 'index']);
 $router->get('/pengumuman', [PengumumanController::class, 'index']);
-
-// Galeri Publik
 $router->get('/galeri', [GaleriController::class, 'index']);
 
-// Hubungi Kami & Lokasi Maps
-$router->get('/contact', function () {
-    return view('user/hubungi-kami.php');
-});
-$router->get('/hubungi-kami', function () {
-    return view('user/hubungi-kami.php');
-});
-$router->get('/lokasi', function () {
-    return view('user/hubungi-kami.php');
-});
-$router->get('/maps', function () {
-    return view('user/hubungi-kami.php');
-});
+$router->get('/contact', fn() => view('user/hubungi-kami.php'));
+$router->get('/hubungi-kami', fn() => redirect('/contact'));
+// Ganti nama file view jika berbeda (halaman "Peta & Lokasi Sekretariat")
+$router->get('/lokasi', fn() => view('user/lokasi.php'));
+$router->get('/maps', fn() => redirect('/lokasi'));
 
-// Laporan Bulanan (Public list & Auth create/store)
-$router->get('/laporan', [LaporanController::class, 'index'])->only('auth');
-$router->get('/laporan/create', [LaporanController::class, 'create'])->only('auth');
-$router->post('/laporan', [LaporanController::class, 'store'])->only('auth');
+// Laporan bulanan DINONAKTIFKAN: views/admin/laporan/*.view.php tidak ada.
+// Aktifkan lagi setelah view dan tabel laporan_bulanan dibuat.
+// Laporan bulanan: lihat = login; tambah/ubah = RW
+// $router->get('/laporan', [LaporanController::class, 'index'])->only($auth);
+// $router->get('/laporan/create', [LaporanController::class, 'create'])->only($rw);
+// $router->post('/laporan', [LaporanController::class, 'store'])->only($rw);
 
 
 // ==========================================
-// 2. ROUTES AUTENTIKASI (Login & Logout)
+// 2. AUTENTIKASI
 // ==========================================
-
-// Login (Guest Only)
 $router->get('/login', [AuthController::class, 'showLogin'])->only('guest');
 $router->post('/login', [AuthController::class, 'login'])->only('guest');
-
-// Logout (Auth Only)
-$router->post('/logout', [AuthController::class, 'logout'])->only('auth');
+$router->post('/logout', [AuthController::class, 'logout'])->only($auth);
 
 // ==========================================
-// 3. ROUTES ADMIN / PORTAL SIRW 021 (LENGKAP CRUD)
+// 3. ADMIN
 // ==========================================
+$router->get('/admin', [AdminController::class, 'dashboard'])->only($auth);
+$router->get('/dashboard', [AdminController::class, 'dashboard'])->only($auth);
 
-// Dasbor Utama Pengurus
-$router->get('/admin', [AdminController::class, 'dashboard'])->only('auth');
-$router->get('/dashboard', [AdminController::class, 'dashboard'])->only('auth');
+// --- Warga (RT boleh; pembatasan wilayah dicek di controller) ---
+$router->get('/admin/warga', [WargaController::class, 'index'])->only($auth);
+$router->get('/admin/warga/create', [WargaController::class, 'create'])->only($auth);
+$router->post('/admin/warga', [WargaController::class, 'store'])->only($auth);
+$router->get('/admin/warga/edit', [WargaController::class, 'edit'])->only($auth);
+$router->post('/admin/warga/update', [WargaController::class, 'update'])->only($auth);
+$router->post('/admin/warga/delete', [WargaController::class, 'destroy'])->only($auth);
+$router->get('/admin/warga/template', [WargaController::class, 'downloadTemplate'])->only($auth);
+$router->post('/admin/warga/import', [WargaController::class, 'import'])->only($auth);
+$router->post('/admin/warga/approve', [WargaController::class, 'approve'])->only($rw);
+$router->post('/admin/warga/reject', [WargaController::class, 'reject'])->only($rw);
 
-// --- A. Manajemen Data Warga ---
-$router->get('/admin/warga', [WargaController::class, 'index'])->only('auth');
-$router->get('/admin/warga/create', [WargaController::class, 'create'])->only('auth');
-$router->post('/admin/warga', [WargaController::class, 'store'])->only('auth');
+// --- Pengurus: lihat = RW; ubah = Super Admin ---
+$router->get('/admin/pengurus', [PengurusController::class, 'index'])->only($rw);
+$router->get('/admin/pengurus/create', [PengurusController::class, 'create'])->only($admin);
+$router->post('/admin/pengurus', [PengurusController::class, 'store'])->only($admin);
+$router->get('/admin/pengurus/edit', [PengurusController::class, 'edit'])->only($admin);
+$router->post('/admin/pengurus/update', [PengurusController::class, 'update'])->only($admin);
+$router->post('/admin/pengurus/delete', [PengurusController::class, 'destroy'])->only($admin);
 
-// Edit, Update & Delete Warga
-$router->get('/admin/warga/edit', [WargaController::class, 'edit'])->only('auth');
-$router->post('/admin/warga/update', [WargaController::class, 'update'])->only('auth');
-$router->post('/admin/warga/delete', [WargaController::class, 'destroy'])->only('auth');
+// --- Notulensi: daftar = login; ubah = RW (ganti ke $auth jika RT juga boleh) ---
+$router->get('/admin/notulensi', [NotulensiController::class, 'adminIndex'])->only($auth);
+$router->get('/admin/notulensi/create', [NotulensiController::class, 'create'])->only($rw);
+$router->post('/admin/notulensi', [NotulensiController::class, 'store'])->only($rw);
+$router->get('/admin/notulensi/edit', [NotulensiController::class, 'edit'])->only($rw);
+$router->post('/admin/notulensi/update', [NotulensiController::class, 'update'])->only($rw);
+$router->post('/admin/notulensi/delete', [NotulensiController::class, 'destroy'])->only($rw);
 
-// Approve & Reject (RT ke RW)
-$router->post('/admin/warga/approve', [WargaController::class, 'approve'])->only('auth');
-$router->post('/admin/warga/reject', [WargaController::class, 'reject'])->only('auth');
+// --- Galeri: daftar = login; ubah = RW ---
+$router->get('/admin/galeri', [GaleriController::class, 'adminIndex'])->only($auth);
+$router->get('/admin/galeri/create', [GaleriController::class, 'create'])->only($rw);
+$router->post('/admin/galeri', [GaleriController::class, 'store'])->only($rw);
+$router->get('/admin/galeri/edit', [GaleriController::class, 'edit'])->only($rw);
+$router->post('/admin/galeri/update', [GaleriController::class, 'update'])->only($rw);
+$router->post('/admin/galeri/delete', [GaleriController::class, 'destroy'])->only($rw);
 
-$router->get('/admin/pengurus', [PengurusController::class, 'index'])->only('auth');
-$router->get('/admin/pengurus/create', [PengurusController::class, 'create'])->only('auth');
-$router->post('/admin/pengurus', [PengurusController::class, 'store'])->only('auth');
-$router->get('/admin/pengurus/edit', [PengurusController::class, 'edit'])->only('auth');
-$router->post('/admin/pengurus/update', [PengurusController::class, 'update'])->only('auth');
-$router->post('/admin/pengurus/delete', [PengurusController::class, 'destroy'])->only('auth');
-// --- D. Manajemen Notulensi Rapat ---
-$router->get('/admin/notulensi', [NotulensiController::class, 'adminIndex'])->only('auth');
-$router->get('/admin/notulensi/create', [NotulensiController::class, 'create'])->only('auth');
-$router->post('/admin/notulensi', [NotulensiController::class, 'store'])->only('auth');
-$router->get('/admin/notulensi/edit', [NotulensiController::class, 'edit'])->only('auth');
-$router->post('/admin/notulensi/update', [NotulensiController::class, 'update'])->only('auth');
-$router->post('/admin/notulensi/delete', [NotulensiController::class, 'destroy'])->only('auth');
+// --- Kegiatan rutin: RW ---
+$router->get('/admin/kegiatan', [KegiatanController::class, 'adminIndex'])->only($rw);
+$router->get('/admin/kegiatan/create', [KegiatanController::class, 'create'])->only($rw);
+$router->post('/admin/kegiatan', [KegiatanController::class, 'store'])->only($rw);
+$router->get('/admin/kegiatan/edit', [KegiatanController::class, 'edit'])->only($rw);
+$router->post('/admin/kegiatan/update', [KegiatanController::class, 'update'])->only($rw);
+$router->post('/admin/kegiatan/delete', [KegiatanController::class, 'destroy'])->only($rw);
 
-// --- E. Manajemen Galeri Kegiatan ---
-$router->get('/admin/galeri', [GaleriController::class, 'adminIndex'])->only('auth');
-$router->get('/admin/galeri/create', [GaleriController::class, 'create'])->only('auth');
-$router->post('/admin/galeri', [GaleriController::class, 'store'])->only('auth');
-$router->get('/admin/galeri/edit', [GaleriController::class, 'edit'])->only('auth');
-$router->post('/admin/galeri/update', [GaleriController::class, 'update'])->only('auth');
-$router->post('/admin/galeri/delete', [GaleriController::class, 'destroy'])->only('auth');
+// --- Pengumuman: RW ---
+$router->get('/admin/pengumuman', [PengumumanController::class, 'adminIndex'])->only($rw);
+$router->get('/admin/pengumuman/create', [PengumumanController::class, 'create'])->only($rw);
+$router->post('/admin/pengumuman', [PengumumanController::class, 'store'])->only($rw);
+$router->get('/admin/pengumuman/edit', [PengumumanController::class, 'edit'])->only($rw);
+$router->post('/admin/pengumuman/update', [PengumumanController::class, 'update'])->only($rw);
+$router->post('/admin/pengumuman/delete', [PengumumanController::class, 'destroy'])->only($rw);
 
-// --- F. Manajemen Kegiatan Rutin ---
-$router->get('/admin/kegiatan', [KegiatanController::class, 'adminIndex'])->only('auth');
-$router->get('/admin/kegiatan/create', [KegiatanController::class, 'create'])->only('auth');
-$router->post('/admin/kegiatan', [KegiatanController::class, 'store'])->only('auth');
-$router->get('/admin/kegiatan/edit', [KegiatanController::class, 'edit'])->only('auth');
-$router->post('/admin/kegiatan/update', [KegiatanController::class, 'update'])->only('auth');
-$router->post('/admin/kegiatan/delete', [KegiatanController::class, 'destroy'])->only('auth');
+// --- Pengaturan ---
+$router->get('/admin/pengaturan', [PengaturanController::class, 'index'])->only($auth);
+$router->post('/admin/pengaturan/profile', [PengaturanController::class, 'updateProfile'])->only($auth);
+$router->post('/admin/pengaturan/password', [PengaturanController::class, 'updatePassword'])->only($auth);
+$router->post('/admin/pengaturan/reset-password', [PengaturanController::class, 'resetUserPassword'])->only($admin);
+$router->get('/sitemap.xml', function () {
+    header('Content-Type: application/xml; charset=utf-8');
+    $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+    $base     = $protocol . ($_SERVER['HTTP_HOST'] ?? 'rw021bojongnangka.id');
 
-// --- C. Manajemen Pengumuman (DITAMBAHKAN) ---
-$router->get('/admin/pengumuman', [PengumumanController::class, 'adminIndex'])->only('auth');
-$router->get('/admin/pengumuman/create', [PengumumanController::class, 'create'])->only('auth');
-$router->post('/admin/pengumuman', [PengumumanController::class, 'store'])->only('auth');
-$router->get('/admin/pengumuman/edit', [PengumumanController::class, 'edit'])->only('auth');
-$router->post('/admin/pengumuman/update', [PengumumanController::class, 'update'])->only('auth');
-$router->post('/admin/pengumuman/delete', [PengumumanController::class, 'destroy'])->only('auth');
+    $staticPages = [
+        '/',
+        '/tentang-kami',
+        '/pengurus-rw',
+        '/layanan',
+        '/tps',
+        '/notulensi',
+        '/statistik',
+        '/pengumuman',
+        '/galeri',
+        '/contact',
+        '/lokasi'
+    ];
 
-$router->get('/admin/warga/template', [App\Controllers\WargaController::class, 'downloadTemplate'])->only('auth');
-$router->post('/admin/warga/import', [App\Controllers\WargaController::class, 'import'])->only('auth');
+    $db = \Core\App::resolve(\Core\Database::class);
+    $notulensi = $db->query("SELECT id, tanggal FROM notulensi ORDER BY tanggal DESC")->get();
 
-// --- G. Pengaturan Sistem & Akun ---
-$router->get('/admin/pengaturan', [PengaturanController::class, 'index'])->only('auth');
-$router->post('/admin/pengaturan/profile', [PengaturanController::class, 'updateProfile'])->only('auth');
-$router->post('/admin/pengaturan/password', [PengaturanController::class, 'updatePassword'])->only('auth');
-$router->post('/admin/pengaturan/reset-password', [PengaturanController::class, 'resetUserPassword'])->only('auth');
+    echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+    echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+    foreach ($staticPages as $path) {
+        echo "  <url><loc>" . htmlspecialchars($base . $path) . "</loc><changefreq>weekly</changefreq></url>\n";
+    }
+    foreach ($notulensi as $n) {
+        $loc = $base . '/notulensi/detail?id=' . (int)$n['id'];
+        $mod = !empty($n['tanggal']) ? date('Y-m-d', strtotime($n['tanggal'])) : date('Y-m-d');
+        echo "  <url><loc>" . htmlspecialchars($loc) . "</loc><lastmod>{$mod}</lastmod></url>\n";
+    }
+    echo '</urlset>';
+    exit;
+});

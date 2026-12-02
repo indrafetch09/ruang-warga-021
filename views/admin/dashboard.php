@@ -23,18 +23,8 @@
             $assignedRt = (int) ($user->getRtAssigned() ?? 1);
             ?>
 
-            <!-- Alert Message Flash (Jika Ada) -->
-            <?php $sukses = \Core\Session::get('sukses'); ?>
-            <?php if ($sukses): ?>
-                <div class="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between text-emerald-800 text-sm font-semibold shadow-sm">
-                    <div class="flex items-center gap-2">
-                        <svg class="w-5 h-5 text-emerald-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                        </svg>
-                        <span><?= htmlspecialchars($sukses) ?></span>
-                    </div>
-                </div>
-            <?php endif; ?>
+            <!-- Alert Message Flash -->
+            <?php require base_path('views/partials/flash.php'); ?>
 
             <!-- SIMPLE PAGE HEADER -->
             <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-200 pb-6">
@@ -166,7 +156,9 @@
                                 </div>
                                 <div class="flex gap-2">
                                     <a href="/admin/notulensi" class="flex-1 text-center bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold py-2 rounded-[10px] text-xs transition border border-sky-200">Lihat Arsip</a>
-                                    <a href="/admin/notulensi/create" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-4 py-2 rounded-[10px] text-xs transition">+ Tambah</a>
+                                    <?php if ($isRw): ?>
+                                        <a href="/admin/notulensi/create" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-4 py-2 rounded-[10px] text-xs transition">+ Tambah</a>
+                                    <?php endif; ?>
                                 </div>
                             </div>
 
@@ -195,6 +187,7 @@
 
                         </div>
                     </div>
+
                     <!-- Tabel Warga Terbaru -->
                     <div class="bg-white rounded-2xl border border-purple-100 shadow-sm p-6">
                         <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
@@ -230,6 +223,8 @@
                                                     ?>
                                                     <?php if ($status === 'verified'): ?>
                                                         <span class="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Terverifikasi</span>
+                                                    <?php elseif ($status === 'rejected'): ?>
+                                                        <span class="bg-rose-100 text-rose-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Ditolak</span>
                                                     <?php else: ?>
                                                         <span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">Pending</span>
                                                     <?php endif; ?>
@@ -254,10 +249,10 @@
                         <h3 class="font-bold text-gray-900 text-base mb-4">Sebaran Penduduk per RT</h3>
                         <div class="space-y-3">
                             <?php
-                            $max = max(1, $wargaPerRt ? max(array_values($wargaPerRt)) : 0); // Perhitungan banyak RT
-                            for ($i = 1; $i <= 10; $i++): // Perhitungan jumlah RT
-                                $count = $wargaPerRt[$i] ?? 0; // Jumlah jiwa
-                                $pct = round(($count / $max) * 100); // Perhitungan garis bar ungu
+                            $max = max(1, !empty($wargaPerRt) ? max(array_values($wargaPerRt)) : 0);
+                            for ($i = 1; $i <= 10; $i++):
+                                $count = $wargaPerRt[$i] ?? 0;
+                                $pct = round(($count / $max) * 100);
                             ?>
                                 <div>
                                     <div class="flex justify-between text-xs font-semibold mb-1">
@@ -277,15 +272,15 @@
                         <h4 class="font-bold text-purple-900 text-sm">Informasi Akun Sesi</h4>
                         <div class="flex justify-between border-b border-purple-200 pb-2">
                             <span class="text-gray-600">Nama Pengurus</span>
-                            <span class="font-bold text-purple-900"><?= htmlspecialchars($user['name'] ?? 'Pengurus') ?></span>
+                            <span class="font-bold text-purple-900"><?= htmlspecialchars($user->name ?? 'Pengurus') ?></span>
                         </div>
                         <div class="flex justify-between border-b border-purple-200 pb-2">
                             <span class="text-gray-600">Username</span>
-                            <span class="font-bold text-purple-900"><?= htmlspecialchars($user['username'] ?? '-') ?></span>
+                            <span class="font-bold text-purple-900"><?= htmlspecialchars($user->username ?? '-') ?></span>
                         </div>
                         <div class="flex justify-between">
                             <span class="text-gray-600">Hak Akses</span>
-                            <span class="font-bold text-emerald-700 uppercase"><?= htmlspecialchars($user['role'] ?? 'Admin') ?></span>
+                            <span class="font-bold text-emerald-700 uppercase"><?= htmlspecialchars($user->role ?? 'Admin') ?></span>
                         </div>
                     </div>
                 </div>
